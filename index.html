@@ -182,7 +182,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.5';
+const VERSION='2026-12-21.6';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -313,8 +313,8 @@ function groundR(d){return R+Math.max(.004,hexH[cellAt(d)])}
 const lin=c=>[Math.pow(c[0],2.2),Math.pow(c[1],2.2),Math.pow(c[2],2.2)];
 const HCOL={};
 HCOL[T.DEEP]=[[.12,.5,.74],[.07,.34,.55]];HCOL[T.SHALLOW]=[[.33,.8,.86],[.18,.58,.7]];HCOL[T.BEACH]=[[.98,.88,.55],[.88,.68,.36]];
-HCOL[T.PLAINS]=[[.66,.84,.25],[.9,.58,.22]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.42,.41,.43],[.27,.25,.28]];
-HCOL[T.SNOW]=[[.62,.6,.6],[.42,.38,.4]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
+HCOL[T.PLAINS]=[[.66,.84,.25],[.9,.58,.22]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.3,.29,.31],[.19,.17,.2]];
+HCOL[T.SNOW]=[[.42,.41,.43],[.27,.25,.28]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
 const SEABED=-.06;
 /* chamfered, rounded hex prism. B collects arrays; o: {rb,rt,bev,os,ch,k,top,wall,ext} */
 function addPrism(B,i,o){
@@ -389,7 +389,7 @@ function findPath(from,to){
 /* ---------- world generation ---------- */
 let START=null;
 function genWorld(seed0){
- if(!hexN){buildHexGrid();UNIT.soldier.aggro=UNIT.catapult.aggro=HEXSP*3.2;UNIT.soldier.vis=Math.max(UNIT.soldier.vis,HEXSP*3.4);UNIT.catapult.vis=Math.max(UNIT.catapult.vis,HEXSP*3.4)}
+ if(!hexN){buildHexGrid();BLD.capital.terr=BLD.outpost.terr=HEXSP*4.5;UNIT.soldier.aggro=UNIT.catapult.aggro=HEXSP*3.2;UNIT.soldier.vis=Math.max(UNIT.soldier.vis,HEXSP*3.4);UNIT.catapult.vis=Math.max(UNIT.catapult.vis,HEXSP*3.4)}
  for(let s=seed0;s<seed0+40;s++){
   seedNoise(s);const r=mulberry32(s*31+7);
   let lo=-.5,hi=.5;const smp=[];const rr=mulberry32(s);for(let i=0;i<600;i++)smp.push(randDir(rr));
@@ -879,9 +879,9 @@ function projectAll(){
 function drawOverlay(){
  ovx.setTransform(DPR,0,0,DPR,0,0);ovx.clearRect(0,0,W,H);
  for(const e of ents){if(!e.front||!e.mesh.visible)continue;const sel=S.sel.has(e),foc=S.focus&&S.focus.ent===e;
-  if(e.hp>=e.maxhp&&!sel&&!foc&&!(e.kind==='bld'&&(e.prog<1||e.queue.length)))continue;
+  if(e.kind!=='bld')continue;const dmgd=e.hp<e.maxhp,busy=e.prog<1||e.queue.length;if(!dmgd&&!busy)continue;
   const w=e.kind==='bld'?46:30,x=e.sx-w/2,y=e.sy-(e.kind==='bld'?6:2);
-  ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y-1,w+2,6);const f=e.hp/e.maxhp;ovx.fillStyle=e.team?'#ff4d6a':'#3cc3ff';ovx.fillRect(x,y,w*f,4);
+  if(dmgd){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y-1,w+2,6);const f=e.hp/e.maxhp;ovx.fillStyle=e.team?'#ff4d6a':'#3cc3ff';ovx.fillRect(x,y,w*f,4)}
   if(e.kind==='bld'){const pr=e.prog<1?e.prog:e.queue.length?1-e.queue[0].left/e.queue[0].time:-1;if(pr>=0){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y+6,w+2,5);ovx.fillStyle='#ffd25a';ovx.fillRect(x,y+7,w*pr,3)}}}
  // alert arrow / off-screen indicators for selection
 }
@@ -958,7 +958,7 @@ $('againBtn').addEventListener('click',()=>location.reload());
 function startGame(){
  $('title').classList.add('hide');setTimeout(()=>$('title').style.display='none',700);
  S.started=true;const pc=ents.find(e=>e.team===0&&e.type==='capital');
- camDist=20;camTarget=7.4;focusOn(pc.dir,2.4);toast('Find the red Capital. Destroy it.','',2800);setTimeout(()=>{S.tutT=0;$('hint').textContent=HINTS[0];$('hint').classList.add('on')},2600);SFX.ok();
+ camDist=20;camTarget=10.8;focusOn(pc.dir,2.4);toast('Find the red Capital. Destroy it.','',2800);setTimeout(()=>{S.tutT=0;$('hint').textContent=HINTS[0];$('hint').classList.add('on')},2600);SFX.ok();
 }
 function init(){
  const seed=(Math.random()*9000|0)+10;const st=genWorld(seed);
