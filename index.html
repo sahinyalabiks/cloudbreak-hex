@@ -182,7 +182,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.4';
+const VERSION='2026-12-21.5';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -267,7 +267,7 @@ function elevation(x,y,z){
 function iceAt(x,y,z){const l=Math.abs(y);if(l<.8)return false;return l>.88+snoise(x*5,y*5,z*5)*.035}
 /* ---------- hex world: a geodesic hex grid (dual of an icosphere), one chamfered prism per cell ---------- */
 const HEXD=6,HGR=16;
-let hexN=0,hexDir=[],hexNb=[],hexCorner=[],hexType=null,hexH=null,hexLand=null,hexGrid=null;
+let HEXSP=.16,hexN=0,hexDir=[],hexNb=[],hexCorner=[],hexType=null,hexH=null,hexLand=null,hexGrid=null;
 let cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
 const HSEA=[-.012,-.006,.04,.07,.12,.165];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
 function buildHexGrid(){
@@ -284,6 +284,7 @@ function buildHexGrid(){
   hexNb.push([...nbs[i]].sort((a,b)=>ang2(hexDir[a])-ang2(hexDir[b])))}
  hexGrid=new Map();const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR)));
  for(let i=0;i<hexN;i++){const d=hexDir[i],key=(cf(d.x)*HGR+cf(d.y))*HGR+cf(d.z);let a=hexGrid.get(key);if(!a)hexGrid.set(key,a=[]);a.push(i)}
+ {let a=0;for(let i=0;i<hexN;i+=7)a+=Math.acos(clamp(hexDir[i].dot(hexDir[hexNb[i][0]]),-1,1));HEXSP=a/Math.ceil(hexN/7)}
  cellSeen=new Uint8Array(hexN);revealAt=new Float32Array(hexN);cloudK=new Float32Array(hexN);seenCount=0;
 }
 function cellAtXYZ(x,y,z){const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR))),cx=cf(x),cy=cf(y),cz=cf(z);let b=0,bd=-2;
@@ -312,8 +313,8 @@ function groundR(d){return R+Math.max(.004,hexH[cellAt(d)])}
 const lin=c=>[Math.pow(c[0],2.2),Math.pow(c[1],2.2),Math.pow(c[2],2.2)];
 const HCOL={};
 HCOL[T.DEEP]=[[.12,.5,.74],[.07,.34,.55]];HCOL[T.SHALLOW]=[[.33,.8,.86],[.18,.58,.7]];HCOL[T.BEACH]=[[.98,.88,.55],[.88,.68,.36]];
-HCOL[T.PLAINS]=[[.66,.84,.25],[.9,.58,.22]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.62,.6,.6],[.42,.38,.4]];
-HCOL[T.SNOW]=[[.98,.99,1],[.72,.79,.93]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
+HCOL[T.PLAINS]=[[.66,.84,.25],[.9,.58,.22]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.42,.41,.43],[.27,.25,.28]];
+HCOL[T.SNOW]=[[.62,.6,.6],[.42,.38,.4]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
 const SEABED=-.06;
 /* chamfered, rounded hex prism. B collects arrays; o: {rb,rt,bev,os,ch,k,top,wall,ext} */
 function addPrism(B,i,o){
@@ -378,15 +379,17 @@ function findPath(from,to){
  const h=i=>ang(navDir[i],navDir[g]);const heap=new Heap();G[s]=0;heap.push(h(s),s);let best=s,bh=h(s);
  while(heap.size){const cur=heap.pop();if(closed[cur])continue;closed[cur]=1;if(cur===g)break;const hc=h(cur);if(hc<bh){bh=hc;best=cur}
   for(const nb of navAdj[cur]){if(!navCost[nb]||closed[nb])continue;const ng=G[cur]+ang(navDir[cur],navDir[nb])*(navCost[cur]+navCost[nb])*.5;if(ng<G[nb]){G[nb]=ng;came[nb]=cur;heap.push(ng+h(nb),nb)}}}
- let end=closed[g]?g:best;const path=[];for(let c=end;c!==-1;c=came[c])path.push(navDir[c]);path.reverse();
- const gt=sampleT(to.x,to.y,to.z).t;if(closed[g]&&gt>T.SHALLOW)path.push(to.clone());
+ let end=closed[g]?g:best;const cells=[];for(let c=end;c!==-1;c=came[c])cells.push(navDir[c]);cells.reverse();
+ const pts=[from.clone(),...cells];const gt=sampleT(to.x,to.y,to.z).t;if(closed[g]&&gt>T.SHALLOW)pts.push(to.clone());
+ const tmp=new V3(),los=(a,b)=>{const n=Math.ceil(ang(a,b)/.025);for(let k=1;k<n;k++){tmp.copy(a).lerp(b,k/n).normalize();if(!navCost[cellAt(tmp)])return false}return true};
+ const path=[];let i=0;while(i<pts.length-1){let j=pts.length-1;while(j>i+1&&!los(pts[i],pts[j]))j--;path.push(pts[j]);i=j}
  return path;
 }
 
 /* ---------- world generation ---------- */
 let START=null;
 function genWorld(seed0){
- if(!hexN)buildHexGrid();
+ if(!hexN){buildHexGrid();UNIT.soldier.aggro=UNIT.catapult.aggro=HEXSP*3.2;UNIT.soldier.vis=Math.max(UNIT.soldier.vis,HEXSP*3.4);UNIT.catapult.vis=Math.max(UNIT.catapult.vis,HEXSP*3.4)}
  for(let s=seed0;s<seed0+40;s++){
   seedNoise(s);const r=mulberry32(s*31+7);
   let lo=-.5,hi=.5;const smp=[];const rr=mulberry32(s);for(let i=0;i<600;i++)smp.push(randDir(rr));
@@ -415,12 +418,12 @@ let camDist=20,camTarget=19;const CAM_MIN=5.2,CAM_MAX=21;
 (function bg(){const c=document.createElement('canvas');c.width=64;c.height=128;const g=c.getContext('2d');const gr=g.createRadialGradient(32,52,4,32,64,95);gr.addColorStop(0,'#142049');gr.addColorStop(.55,'#080c1f');gr.addColorStop(1,'#020308');g.fillStyle=gr;g.fillRect(0,0,64,128);
  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;scene.background=t})();
 const SUN=new V3(-.55,.5,.67).normalize();
-const sunL=new THREE.DirectionalLight(0xfff0d6,2.0);sunL.position.copy(SUN).multiplyScalar(60);scene.add(sunL);
+const sunL=new THREE.DirectionalLight(0xfff0d6,2.7);sunL.position.copy(SUN).multiplyScalar(60);scene.add(sunL);
 sunL.castShadow=true;sunL.shadow.mapSize.set(1024,1024);{const c=sunL.shadow.camera;c.left=-3.5;c.right=3.5;c.top=3.5;c.bottom=-3.5;c.near=40;c.far=80}sunL.shadow.bias=-.0004;sunL.shadow.normalBias=.012;
 scene.add(new THREE.HemisphereLight(0x9fc4ff,0x30241c,.5));
 const fillL=new THREE.DirectionalLight(0x4a68c8,.34);fillL.position.set(.8,-.35,-.5).multiplyScalar(40);scene.add(fillL);
 const planet=new THREE.Group();scene.add(planet);
-planet.quaternion.setFromAxisAngle(new V3(.3,1,.1).normalize(),1.2);
+const viewQ=new THREE.Quaternion(),_sq=new THREE.Quaternion();
 
 // stars
 const stars=new THREE.Group();scene.add(stars);
@@ -462,7 +465,7 @@ function updateClouds(dt){
 }
 function buildPlanet(){
  terrainMesh=new THREE.Mesh(buildHexTerrain(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.7,metalness:0}));terrainMesh.castShadow=false;terrainMesh.receiveShadow=true;planet.add(terrainMesh);
- const sb=new THREE.Mesh(new THREE.SphereGeometry(R,128,96),new THREE.MeshPhongMaterial({color:C(0x2aa9d0),shininess:40,specular:new THREE.Color(0x4f8798)}));planet.add(sb);
+ const sb=new THREE.Mesh(new THREE.SphereGeometry(R,128,96),new THREE.MeshLambertMaterial({color:C(0x2aa9d0)}));planet.add(sb);
  planet.add(entRoot,fxRoot,terrRoot);
  buildClouds();
  // atmosphere (world space, outside planet group)
@@ -713,10 +716,20 @@ function fxRing(dir,hex,size,dur){const m=new THREE.Mesh(ringGeo,new THREE.MeshB
 
 /* ---------- territory lines ---------- */
 let terrDirty=true;
+let terrMeshes=[],terrT=0;
 function rebuildTerr(){
- while(terrRoot.children.length)terrRoot.remove(terrRoot.children[0]);
- for(const b of ents)if(b.team===0&&b.kind==='bld'&&b.prog>=1&&b.spec.terr){const pts=[];for(let k=0;k<=96;k++){const d=offsetDir(b.dir,k/96*TAU,b.spec.terr);pts.push(d.multiplyScalar(groundR(d)+.03))}
-  terrRoot.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x7fe4ff,transparent:true,opacity:.45})))}
+ for(const m of terrMeshes){terrRoot.remove(m);m.geometry.dispose()}terrMeshes=[];
+ const owner=new Int8Array(hexN).fill(-1),best=new Float32Array(hexN).fill(9);
+ for(const b of ents)if(b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr)for(let i=0;i<hexN;i++){const a=ang(hexDir[i],b.dir)/b.spec.terr;if(a<1&&a<best[i]){best[i]=a;owner[i]=b.team}}
+ for(const team of[0,1]){const P=[],I=[];
+  for(let i=0;i<hexN;i++){if(owner[i]!==team)continue;if(team===1&&!cellSeen[i])continue;
+   const c=hexDir[i],cs=hexCorner[i],rr=R+Math.max(.004,hexH[i])+.012;
+   for(const j of hexNb[i]){if(owner[j]===team)continue;const sh=cs.filter(q=>hexCorner[j].includes(q));if(sh.length!==2)continue;
+    const mk=(q,k)=>new V3().copy(c).lerp(q,k).normalize(),vs=[mk(sh[0],.95),mk(sh[1],.95),mk(sh[1],.72),mk(sh[0],.72)],base=P.length/3;
+    for(const v of vs)P.push(v.x*rr,v.y*rr,v.z*rr);I.push(base,base+1,base+2,base,base+2,base+3)}}
+  if(!P.length)continue;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));g.setIndex(I);
+  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:TEAMHEX[team],toneMapped:false,side:THREE.DoubleSide}));m.renderOrder=1;terrRoot.add(m);terrMeshes.push(m)}
 }
 
 /* ---------- AI ---------- */
@@ -759,7 +772,7 @@ function updateVision(dt){
  for(const e of ents)if(e.team===0&&e.hp>0){src.push(e);if(!e.lastRev||ang(e.dir,e.lastRev)>.014){if(!e.lastRev)e.lastRev=new V3();e.lastRev.copy(e.dir);reveal(e.dir,e.spec.vis);changed=true}}
  for(const e of ents){if(e.team===0)continue;let v=false;for(const s of src){if(ang(e.dir,s.dir)<s.spec.vis){v=true;break}}e.vis=v;if(v)e.seen=true;
   e.mesh.visible=e.kind==='bld'?(e.seen&&maskAt(e.dir)>.5):v}
- if(changed){const p=exploredPct();$('exp').textContent=Math.round(p*100)+'%';$('expArc').setAttribute('stroke-dashoffset',(50.3*(1-p)).toFixed(1));S.exp=p}
+ if(changed){terrDirty=true;const p=exploredPct();$('exp').textContent=Math.round(p*100)+'%';$('expArc').setAttribute('stroke-dashoffset',(50.3*(1-p)).toFixed(1));S.exp=p}
 }
 
 /* ---------- camera & input ---------- */
@@ -767,12 +780,12 @@ const spin={x:0,y:0};let anim=null;
 function qAxis(ax,a){return new THREE.Quaternion().setFromAxisAngle(ax,a)}
 const AX=new V3(1,0,0),AY=new V3(0,1,0);
 function pxToAng(){const H=screenEl.clientHeight;return 2*(camDist-R)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/H/R}
-function rotateBy(dx,dy){const k=pxToAng();const q=qAxis(AY,dx*k).multiply(qAxis(AX,dy*k));planet.quaternion.premultiply(q).normalize();S.rot+=Math.hypot(dx,dy)*k}
-function focusOn(dir,dur=.9,zoom){const c=hexDir[cellAt(dir)],cur=planet.quaternion.clone(),w=c.clone().applyQuaternion(cur);
+function rotateBy(dx,dy){const k=pxToAng();const q=qAxis(AY,dx*k).multiply(qAxis(AX,dy*k));viewQ.premultiply(q).normalize();S.rot+=Math.hypot(dx,dy)*k}
+function focusOn(dir,dur=.9,zoom){const c=hexDir[cellAt(dir)],cur=viewQ.clone(),w=c.clone().applyQuaternion(cur);
  const to=new THREE.Quaternion().setFromUnitVectors(w,new V3(0,0,1)).multiply(cur).normalize();
  anim={from:cur,to,t:0,dur};if(zoom)camTarget=zoom;spin.x=spin.y=0}
 let needSnap=false;const SNAPV=70;
-function snapToHex(){const q=planet.quaternion.clone().invert();focusOn(new V3(0,0,1).applyQuaternion(q),.28)}
+function snapToHex(){const q=viewQ.clone().invert();focusOn(new V3(0,0,1).applyQuaternion(q),.28)}
 const ptrs=new Map();let pinch0=0,cam0=0,lastMove=0,vel={x:0,y:0};
 screenEl.addEventListener('pointerdown',e=>{if(e.target.closest('.ui'))return;if(!S.started)return;screenEl.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});anim=null;spin.x=spin.y=0;vel.x=vel.y=0;
  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0=Math.hypot(a.x-b.x,a.y-b.y);cam0=camTarget}});
@@ -861,7 +874,7 @@ function resize(){W=screenEl.clientWidth;H=screenEl.clientHeight;DPR=Math.min(wi
 new ResizeObserver(resize).observe(screenEl);window.addEventListener('resize',resize);
 const _p=new V3();
 function projectAll(){
- for(const e of ents){_p.copy(e.dir).multiplyScalar(e.r+(e.kind==='bld'?.2:.07)).applyQuaternion(planet.quaternion);e.front=_p.z*camDist>R*R*1.02;_p.project(camera);e.sx=(_p.x*.5+.5)*W;e.sy=(-_p.y*.5+.5)*H}
+ for(const e of ents){_p.copy(e.dir).multiplyScalar(e.r+(e.kind==='bld'?.2:.07));e.front=_p.dot(camera.position)>R*R*1.02;_p.project(camera);e.sx=(_p.x*.5+.5)*W;e.sy=(-_p.y*.5+.5)*H}
 }
 function drawOverlay(){
  ovx.setTransform(DPR,0,0,DPR,0,0);ovx.clearRect(0,0,W,H);
@@ -888,12 +901,13 @@ function frame(now){
  requestAnimationFrame(frame);if(now-clock.last<15.5)return;const raw=(now-clock.last)/1000||.016;clock.last=now;if(!atmo)return;const dt=Math.min(.05,raw)*S.speed;
  ema=lerp(ema,raw,.08);qT+=raw;if(qT>2&&ema>.022&&PR>.75){PR=Math.max(.75,PR-.25);qT=0;resize()}else if(qT>2&&ema>.022)qT=0;
  // camera zoom
- camDist+=(camTarget-camDist)*(1-Math.exp(-dt*9));camera.position.set(0,0,camDist);camera.updateMatrixWorld();
+ camDist+=(camTarget-camDist)*(1-Math.exp(-dt*9));
  // rotation inertia / animation
- if(anim){anim.t+=dt/anim.dur;const t=Math.min(1,anim.t),e=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;planet.quaternion.copy(anim.from).slerp(anim.to,e);if(t>=1)anim=null}
+ if(anim){anim.t+=dt/anim.dur;const t=Math.min(1,anim.t),e=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;viewQ.copy(anim.from).slerp(anim.to,e);if(t>=1)anim=null}
  else if(ptrs.size===0&&(Math.abs(spin.x)>SNAPV||Math.abs(spin.y)>SNAPV)){rotateBy(spin.x*dt,spin.y*dt);const f=Math.exp(-dt*3.2);spin.x*=f;spin.y*=f}
  else if(S.started&&ptrs.size===0&&needSnap){needSnap=false;spin.x=spin.y=0;snapToHex()}
- else if(!S.started&&!anim){planet.quaternion.premultiply(qAxis(AY,dt*.08))}
+ else if(!S.started&&!anim){viewQ.premultiply(qAxis(AY,dt*.08))}
+ qInv.copy(viewQ).invert();camera.position.set(0,0,camDist).applyQuaternion(qInv);camera.quaternion.copy(qInv);camera.updateMatrixWorld();
  if(S.started&&S.tut===0&&S.rot>.5)setTut(1);
  if(S.started&&!S.over){
   S.t+=dt;
@@ -917,10 +931,10 @@ function frame(now){
   if(e.flash>0){e.flash-=dt;}const sc=(e.spawn>0?1-e.spawn:1)*(1+(e.flash>0?.14:0));e.mesh.scale.setScalar(Math.max(.01,sc*(e.kind==='bld'?1:1.5)));
   e.mesh.userData.ring.visible=S.sel.has(e);animUnit(e,raw);if(e.type==='scout'||e.type==='soldier'||e.type==='catapult'){}}
  // uniforms
- planet.updateMatrixWorld();qInv.copy(planet.quaternion).invert();
+ planet.updateMatrixWorld();qInv.copy(viewQ).invert();
  updateClouds(raw);
- atmo.material.uniforms.uCam.value.set(0,0,camDist);
- stars.quaternion.identity().slerp(planet.quaternion,.06);
+ atmo.material.uniforms.uCam.value.copy(camera.position);
+ _sq.identity().slerp(viewQ,.06);stars.quaternion.copy(qInv).multiply(_sq);
  // focus
  projectAll();
  {const fdir=new V3(0,0,1).applyQuaternion(qInv),fc=cellAt(fdir),en=[];let ownB=null;
@@ -928,7 +942,7 @@ function frame(now){
   const ent=en[0]||ownB;S.focus={type:ent?'ent':'ground',ent,dir:hexDir[fc],cell:fc,enemies:en,ownB};
   const col=en.length?0xff4d6a:ownB?0x58d6ff:(S.focus.type==='ground'&&maskAt(fdir)&&buildingFor(fdir)&&validPlace(0,buildingFor(fdir),hexDir[fc],true).ok&&S.gold[0]>=BLD[buildingFor(fdir)].cost)?0x7dff9f:0xffffff;
   if(S.started)setHexSel(fc,col)}
- if(terrDirty){rebuildTerr();terrDirty=false}
+ terrT-=raw;if(terrDirty&&terrT<=0){rebuildTerr();terrDirty=false;terrT=.4}
  hudT-=dt;if(hudT<=0&&S.started){hudT=.1;updateHUD()}
  drawOverlay();
  renderer.shadowMap.needsUpdate=((shN++)&1)===0;renderer.render(scene,camera);
@@ -949,6 +963,7 @@ function startGame(){
 function init(){
  const seed=(Math.random()*9000|0)+10;const st=genWorld(seed);
  if(!st){$('tsub').textContent='World generation failed. Reload.';return}
+ {const m=new V3().add(st.p).add(st.e);if(m.length()<.12)m.crossVectors(st.p,new V3(0,1,0));SUN.copy(m.normalize());sunL.position.copy(SUN).multiplyScalar(60)}
  buildPlanet();planet.add(pts);
  S.gold=[120,100];
  const pc=addEnt(0,'bld','capital',st.p),ec=addEnt(1,'bld','capital',st.e);
@@ -956,7 +971,7 @@ function init(){
  mk2(0,'scout',pc,.5,.16);mk2(0,'soldier',pc,2.2,.15);mk2(0,'soldier',pc,3.6,.14);
  mk2(1,'soldier',ec,.3,.15);mk2(1,'soldier',ec,2.4,.15);mk2(1,'soldier',ec,4.4,.14);
  reveal(pc.dir,BLD.capital.vis);
- planet.quaternion.setFromUnitVectors(new V3(.2,.3,-1).normalize().multiplyScalar(1),new V3(0,0,1)).premultiply(qAxis(AY,.3));
+ viewQ.setFromUnitVectors(new V3(.2,.3,-1).normalize().multiplyScalar(1),new V3(0,0,1)).premultiply(qAxis(AY,.3));
  focusOn(pc.dir,.01);
  for(const e of ents)if(e.team===1)e.mesh.visible=false;
  $('how').style.display='grid';$('tsub').textContent='';
