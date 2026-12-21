@@ -161,6 +161,7 @@ svg.i{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke
         <div><svg class="i" id="i3"></svg>Scout the clouds, build, destroy the red Capital</div>
       </div>
       <button class="btn ui" id="startBtn" disabled>Forging planet…</button>
+      <div class="ui" id="verRow" style="margin-top:14px;font:600 12px system-ui;color:#8fa3c7;letter-spacing:.04em;display:flex;gap:10px;align-items:center;justify-content:center"><span id="verTxt"></span><button id="updBtn" style="all:unset;cursor:pointer;padding:5px 10px;border:1px solid #3a4a72;border-radius:999px;color:#bcd0ff">Force update</button></div>
     </div>
     <div id="end" class="overlay hide"><h2 id="endT">Victory</h2><p id="endS"></p><button class="btn ui" id="againBtn">Play again</button></div>
   </div>
@@ -180,6 +181,20 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
+/* ---------- version + forced update ---------- */
+const VERSION='2026-12-21.2';
+(function(){
+ const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
+ const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
+  try{const regs=navigator.serviceWorker?await navigator.serviceWorker.getRegistrations():[];await Promise.all(regs.map(r=>r.unregister()))}catch(e){}
+  location.replace(location.pathname+'?u='+encodeURIComponent(v)+'-'+Date.now())};
+ const check=async()=>{try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
+  if(j.v&&j.v!==VERSION){const k='upd-'+j.v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
+   const t=document.getElementById('verTxt');if(t)t.textContent='Updating to v'+j.v+'…';hardReload(j.v)}}catch(e){}};
+ check();document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+ const b=document.getElementById('updBtn');if(b)b.addEventListener('click',e=>{e.stopPropagation();b.textContent='Updating…';hardReload(VERSION)});
+})();
+
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 let rnd=Math.random;
 
