@@ -183,7 +183,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.9';
+const VERSION='2026-12-21.10';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -302,10 +302,14 @@ function genHexTypes(){
  // layer order rule: each level may only sit next to the level below it (water > sand > grass > mountain > snow)
  for(let pass=0;pass<30;pass++){let ch=false;const old=lvl.slice();
   for(let i=0;i<hexN;i++){if(!old[i])continue;let m=9;for(const j of hexNb[i])if(old[j]<m)m=old[j];if(old[i]>m+1){lvl[i]=m+1;ch=true}}if(!ch)break}
+ {let m0=0;for(let i=0;i<hexN;i++)if(lvl[i]===3)m0++;
+  // grass hexes become mountains, preferring ones fully inside the grass (then highest ground); the rest may touch sand directly
+  const cand=[],sc=new Float32Array(hexN);for(let i=0;i<hexN;i++){if(lvl[i]!==2)continue;let inner=1;for(const j of hexNb[i])if(lvl[j]<2){inner=0;break}sc[i]=inner*10+E[i];cand.push(i)}
+  cand.sort((a,b)=>sc[b]-sc[a]);const add=Math.max(2*m0,12-m0);for(let k=0;k<add&&k<cand.length;k++)lvl[cand[k]]=3}
  for(let i=0;i<hexN;i++){const d=hexDir[i];hexLand[i]=E[i]>=0?1:0;let t,h;
   if(lvl[i]===0){let near=E[i]>-.04;if(!near)for(const j of hexNb[i])if(lvl[j]>0){near=true;break}t=near?T.SHALLOW:T.DEEP;h=HSEA[near?1:0]}
   else{t=[0,T.BEACH,T.PLAINS,T.MOUNTAIN,T.SNOW][lvl[i]];h=HSEA[lvl[i]+1];
-   if(lvl[i]===2||lvl[i]===3){const m=fbm(d.x*2.3+50,d.y*2.3,d.z*2.3+9,3);if(m>.2){t=T.FOREST;h+=.02}}}
+   if(lvl[i]===2){const m=fbm(d.x*2.3+50,d.y*2.3,d.z*2.3+9,3);if(m>.2){t=T.FOREST;h+=.02}}}
   hexType[i]=t;hexH[i]=h}
 }
 function sampleT(x,y,z){const c=cellAtXYZ(x,y,z);return{e:hexLand[c]?1:-1,t:hexType[c],r:hexH[c],c}}
@@ -580,7 +584,7 @@ const TBL={[T.PLAINS]:['barracks','workshop'],[T.BEACH]:['outpost'],[T.MOUNTAIN]
 const buildingFor=d=>TB[sampleT(d.x,d.y,d.z).t]||null;
 const buildingsFor=d=>TBL[sampleT(d.x,d.y,d.z).t]||[];
 const entRoot=new THREE.Group(),fxRoot=new THREE.Group(),terrRoot=new THREE.Group(),revRoot=new THREE.Group();
-let revMesh=[];const REVEAL={name:'Reveal',cost:30,icon:'scout'};
+let revMesh=[];const REVEAL={name:'Reveal',cost:30,icon:'scout'};const SHOW_REVEAL=false; // set true to bring the Reveal button back
 const revMats={fill:new THREE.MeshBasicMaterial({color:0x7fe8ff,transparent:true,opacity:.25,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}),
  edge:new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false})};
 function setRevPreview(cell){
@@ -620,7 +624,17 @@ function addEnt(team,kind,type,dir,instant=true){
 }
 const alive=e=>e&&e.hp>0;
 const own=e=>e.team===0;
-function terrAllowed(team,dir){for(const b of ents)if(b.team===team&&b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr&&ang(dir,b.dir)<b.spec.terr)return true;return false}
+let terrCache={sig:'',owner:null,cov:null};
+function getTerr(){ // territory spreads over land hexes connected to the building; sea and cut-off islands never count
+ let sig='';for(const b of ents)if(b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr)sig+=b.id+',';
+ if(terrCache.owner&&sig===terrCache.sig&&terrCache.owner.length===hexN)return terrCache;
+ const cov=[new Uint8Array(hexN),new Uint8Array(hexN)],owner=new Int8Array(hexN).fill(-1),best=new Float32Array(hexN).fill(9);
+ for(const b of ents){if(!(b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr))continue;
+  const c0=cellAt(b.dir);if(hexType[c0]<=T.SHALLOW)continue;const seen=new Set([c0]),q=[c0];
+  for(let h=0;h<q.length;h++){const i=q[h],a=ang(hexDir[i],b.dir)/b.spec.terr;cov[b.team][i]=1;if(a<best[i]){best[i]=a;owner[i]=b.team}
+   for(const j of hexNb[i]){if(seen.has(j)||hexType[j]<=T.SHALLOW)continue;if(ang(hexDir[j],b.dir)/b.spec.terr>=1)continue;seen.add(j);q.push(j)}}}
+ terrCache={sig,owner,cov};return terrCache}
+function terrAllowed(team,dir){return getTerr().cov[team][cellAt(dir)]===1}
 function validPlace(team,type,dir,fog){
  const sp=BLD[type];const s=sampleT(dir.x,dir.y,dir.z);const need=TB[s.t],opts=TBL[s.t]||[];
  if(!need)return{ok:false,reason:s.t===T.ICE?'Too cold to build':s.t<=T.SHALLOW?'Can\'t build on water':'Nothing to build here'};
@@ -755,12 +769,11 @@ let terrDirty=true;
 let terrMeshes=[],terrT=0;
 function rebuildTerr(){
  for(const m of terrMeshes){terrRoot.remove(m);m.geometry.dispose()}terrMeshes=[];
- const owner=new Int8Array(hexN).fill(-1),best=new Float32Array(hexN).fill(9);
- for(const b of ents)if(b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr)for(let i=0;i<hexN;i++){const a=ang(hexDir[i],b.dir)/b.spec.terr;if(a<1&&a<best[i]){best[i]=a;owner[i]=b.team}}
+ const owner=getTerr().owner;
  for(const team of[0,1]){const P=[],I=[];
   for(let i=0;i<hexN;i++){if(owner[i]!==team)continue;if(team===1&&!everSeen[i])continue;
    const c=hexDir[i],cs=hexCorner[i],rr=R+Math.max(.004,hexH[i])+.012;
-   for(const j of hexNb[i]){if(owner[j]===team)continue;const sh=cs.filter(q=>hexCorner[j].includes(q));if(sh.length!==2)continue;
+   for(const j of hexNb[i]){if(owner[j]===team||hexType[j]<=T.SHALLOW)continue;const sh=cs.filter(q=>hexCorner[j].includes(q));if(sh.length!==2)continue;
     const mk=(q,k)=>new V3().copy(c).lerp(q,k).normalize(),vs=[mk(sh[0],.95),mk(sh[1],.95),mk(sh[1],.72),mk(sh[0],.72)],base=P.length/3;
     for(const v of vs)P.push(v.x*rr,v.y*rr,v.z*rr);I.push(base,base+1,base+2,base,base+2,base+3)}}
   if(!P.length)continue;
@@ -904,7 +917,7 @@ function updateHUD(){
 function producers(k){return ents.filter(e=>e.team===0&&e.kind==='bld'&&e.hp>0&&e.prog>=1&&e.spec.train&&e.spec.train.includes(k))}
 let trainSig='';
 function renderTrain(){
- const box=$('train'),kinds=['reveal','soldier'];if(producers('catapult').length)kinds.push('catapult');
+ const box=$('train'),kinds=SHOW_REVEAL?['reveal','soldier']:['soldier'];if(producers('catapult').length)kinds.push('catapult');
  const sig=kinds.join();if(sig!==trainSig){trainSig=sig;box.innerHTML='';kinds.forEach(k=>{const b=document.createElement('button');b.className='tb';b.dataset.k=k;
   b.innerHTML=`${svg(KS(k).icon)}<span>${KS(k).name}</span><span class="c">${KS(k).cost}</span><span class="q"></span><span class="p"><i></i></span>`;
   b.addEventListener('click',ev=>{ev.stopPropagation();if(k==='reveal'){revealClick();return}const ps=producers(k).filter(x=>x.queue.length<5).sort((a,c)=>a.queue.length-c.queue.length);
@@ -1029,7 +1042,7 @@ function init(){
  for(const e of ents)if(e.team===1)e.mesh.visible=false;
  $('how').style.display='grid';$('tsub').textContent='';
  const b=$('startBtn');b.disabled=false;b.textContent='Begin';b.addEventListener('click',startGame);
- window.__G={addEnt,placeBuilding,trainUnit,setPath,offsetDir,validPlace,buildingsFor,S,ents,planet,camera,focusOn,reveal,findPath,get camT(){return camTarget},set camT(v){camTarget=v},THREE,sampleT,aiPlace,cellAt,hexType,cellSeen,gen:st,land:landFrac,kill};
+ window.__G={genWorld,getTerr,addEnt,placeBuilding,trainUnit,setPath,offsetDir,validPlace,buildingsFor,S,ents,planet,camera,focusOn,reveal,findPath,get camT(){return camTarget},set camT(v){camTarget=v},THREE,sampleT,aiPlace,cellAt,hexType,cellSeen,gen:st,land:landFrac,kill};
 }
 resize();requestAnimationFrame(frame);
 setTimeout(init,60);
