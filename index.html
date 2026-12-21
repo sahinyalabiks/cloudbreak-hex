@@ -182,7 +182,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.6';
+const VERSION='2026-12-21.7';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -268,8 +268,8 @@ function iceAt(x,y,z){const l=Math.abs(y);if(l<.8)return false;return l>.88+snoi
 /* ---------- hex world: a geodesic hex grid (dual of an icosphere), one chamfered prism per cell ---------- */
 const HEXD=6,HGR=16;
 let HEXSP=.16,hexN=0,hexDir=[],hexNb=[],hexCorner=[],hexType=null,hexH=null,hexLand=null,hexGrid=null;
-let cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
-const HSEA=[-.012,-.006,.04,.07,.12,.165];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
+let everSeen=null,cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
+const HSEA=[-.012,-.006,.08,.14,.24,.33];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
 function buildHexGrid(){
  const g0=new THREE.IcosahedronGeometry(1,HEXD),pa=g0.attributes.position,cnt=pa.count,map=new Map(),Ua=[],idx=new Uint32Array(cnt);
  for(let i=0;i<cnt;i++){const x=pa.getX(i),y=pa.getY(i),z=pa.getZ(i),k=Math.round(x*6000)+','+Math.round(y*6000)+','+Math.round(z*6000);let u=map.get(k);if(u===undefined){u=Ua.length/3;map.set(k,u);Ua.push(x,y,z)}idx[i]=u}
@@ -285,7 +285,7 @@ function buildHexGrid(){
  hexGrid=new Map();const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR)));
  for(let i=0;i<hexN;i++){const d=hexDir[i],key=(cf(d.x)*HGR+cf(d.y))*HGR+cf(d.z);let a=hexGrid.get(key);if(!a)hexGrid.set(key,a=[]);a.push(i)}
  {let a=0;for(let i=0;i<hexN;i+=7)a+=Math.acos(clamp(hexDir[i].dot(hexDir[hexNb[i][0]]),-1,1));HEXSP=a/Math.ceil(hexN/7)}
- cellSeen=new Uint8Array(hexN);revealAt=new Float32Array(hexN);cloudK=new Float32Array(hexN);seenCount=0;
+ cellSeen=new Uint8Array(hexN);everSeen=new Uint8Array(hexN);revealAt=new Float32Array(hexN);cloudK=new Float32Array(hexN);seenCount=0;
 }
 function cellAtXYZ(x,y,z){const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR))),cx=cf(x),cy=cf(y),cz=cf(z);let b=0,bd=-2;
  for(let dx=-1;dx<=1;dx++){const gx=cx+dx;if(gx<0||gx>=HGR)continue;for(let dy=-1;dy<=1;dy++){const gy=cy+dy;if(gy<0||gy>=HGR)continue;for(let dz=-1;dz<=1;dz++){const gz=cz+dz;if(gz<0||gz>=HGR)continue;
@@ -304,17 +304,16 @@ function genHexTypes(){
  for(let i=0;i<hexN;i++){const d=hexDir[i];hexLand[i]=E[i]>=0?1:0;let t,h;
   if(lvl[i]===0){let near=E[i]>-.04;if(!near)for(const j of hexNb[i])if(lvl[j]>0){near=true;break}t=near?T.SHALLOW:T.DEEP;h=HSEA[near?1:0]}
   else{t=[0,T.BEACH,T.PLAINS,T.MOUNTAIN,T.SNOW][lvl[i]];h=HSEA[lvl[i]+1];
-   if(lvl[i]===2||lvl[i]===3){const m=fbm(d.x*2.3+50,d.y*2.3,d.z*2.3+9,3);if(m>.2){t=T.FOREST;h+=.012}}}
-  if(Math.abs(d.y)>.955+snoise(d.x*5,d.y*5,d.z*5)*.03){t=T.ICE;h=.045;hexLand[i]=1}
+   if(lvl[i]===2||lvl[i]===3){const m=fbm(d.x*2.3+50,d.y*2.3,d.z*2.3+9,3);if(m>.2){t=T.FOREST;h+=.02}}}
   hexType[i]=t;hexH[i]=h}
 }
 function sampleT(x,y,z){const c=cellAtXYZ(x,y,z);return{e:hexLand[c]?1:-1,t:hexType[c],r:hexH[c],c}}
 function groundR(d){return R+Math.max(.004,hexH[cellAt(d)])}
 const lin=c=>[Math.pow(c[0],2.2),Math.pow(c[1],2.2),Math.pow(c[2],2.2)];
 const HCOL={};
-HCOL[T.DEEP]=[[.12,.5,.74],[.07,.34,.55]];HCOL[T.SHALLOW]=[[.33,.8,.86],[.18,.58,.7]];HCOL[T.BEACH]=[[.98,.88,.55],[.88,.68,.36]];
-HCOL[T.PLAINS]=[[.66,.84,.25],[.9,.58,.22]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.3,.29,.31],[.19,.17,.2]];
-HCOL[T.SNOW]=[[.42,.41,.43],[.27,.25,.28]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
+HCOL[T.DEEP]=[[.12,.5,.74],[.07,.34,.55]];HCOL[T.SHALLOW]=[[.33,.8,.86],[.18,.58,.7]];HCOL[T.BEACH]=[[.98,.9,.62],[.86,.77,.54]];
+HCOL[T.PLAINS]=[[.66,.84,.25],[.4,.6,.17]];HCOL[T.FOREST]=[[.2,.5,.25],[.1,.31,.17]];HCOL[T.MOUNTAIN]=[[.42,.41,.43],[.27,.25,.28]];
+HCOL[T.SNOW]=[[.55,.54,.56],[.38,.36,.39]];HCOL[T.ICE]=[[.9,.96,1],[.62,.78,.93]];
 const SEABED=-.06;
 /* chamfered, rounded hex prism. B collects arrays; o: {rb,rt,bev,os,ch,k,top,wall,ext} */
 function addPrism(B,i,o){
@@ -420,7 +419,7 @@ let camDist=20,camTarget=19;const CAM_MIN=5.2,CAM_MAX=21;
 const SUN=new V3(-.55,.5,.67).normalize();
 const sunL=new THREE.DirectionalLight(0xfff0d6,2.7);sunL.position.copy(SUN).multiplyScalar(60);scene.add(sunL);
 sunL.castShadow=true;sunL.shadow.mapSize.set(1024,1024);{const c=sunL.shadow.camera;c.left=-3.5;c.right=3.5;c.top=3.5;c.bottom=-3.5;c.near=40;c.far=80}sunL.shadow.bias=-.0004;sunL.shadow.normalBias=.012;
-scene.add(new THREE.HemisphereLight(0x9fc4ff,0x30241c,.5));
+scene.add(new THREE.HemisphereLight(0xb4d0ff,0x5a4a40,.85));
 const fillL=new THREE.DirectionalLight(0x4a68c8,.34);fillL.position.set(.8,-.35,-.5).multiplyScalar(40);scene.add(fillL);
 const planet=new THREE.Group();scene.add(planet);
 const viewQ=new THREE.Quaternion(),_sq=new THREE.Quaternion();
@@ -460,7 +459,9 @@ function buildClouds(){
 }
 function updateClouds(dt){
  let ch=false;const now=performance.now();
- for(let i=0;i<hexN;i++){if(cellSeen[i]&&cloudK[i]<1&&now>=revealAt[i]){cloudK[i]=Math.min(1,cloudK[i]+dt*2.4);cloudTexData[i]=Math.round(cloudK[i]*255);ch=true}}
+ for(let i=0;i<hexN;i++){
+  if(cellSeen[i]){if(cloudK[i]<1&&now>=revealAt[i]){cloudK[i]=Math.min(1,cloudK[i]+dt*2.4);cloudTexData[i]=Math.round(cloudK[i]*255);ch=true}}
+  else if(cloudK[i]>0){cloudK[i]=Math.max(0,cloudK[i]-dt*1.2);cloudTexData[i]=Math.round(cloudK[i]*255);ch=true}}
  if(ch)cloudTexObj.needsUpdate=true;
 }
 function buildPlanet(){
@@ -496,11 +497,11 @@ function setHexSel(cell,color){
 }
 
 /* ---------- fog of war: per-hex ---------- */
-function reveal(dir,rad){
- const now=performance.now();
- for(let i=0;i<hexN;i++){const a=Math.acos(clamp(dir.dot(hexDir[i]),-1,1));if(a>rad)continue;if(!cellSeen[i]){cellSeen[i]=1;seenCount++;revealAt[i]=S.started?now+a/rad*220:0;if(!S.started){cloudK[i]=1;if(cloudTexData)cloudTexData[i]=255}}}
- if(cloudTexObj)cloudTexObj.needsUpdate=true;
+function setOpen(i,a,rad){
+ if(!cellSeen[i]){cellSeen[i]=1;revealAt[i]=S.started?performance.now()+a/rad*220:0;if(!S.started){cloudK[i]=1;if(cloudTexData)cloudTexData[i]=255}}
+ if(!everSeen[i]){everSeen[i]=1;seenCount++}
 }
+function reveal(dir,rad){for(let i=0;i<hexN;i++){const a=Math.acos(clamp(dir.dot(hexDir[i]),-1,1));if(a<=rad)setOpen(i,a,rad)}if(cloudTexObj)cloudTexObj.needsUpdate=true}
 function maskAt(d){return cellSeen[cellAt(d)]}
 function exploredPct(){return seenCount/hexN}
 
@@ -563,9 +564,9 @@ const UNIT={
  catapult:{name:'Catapult',cost:110,time:13,hp:90,dmg:30,range:.17,cd:3,speed:.062,vis:.27,rad:.032,aggro:.27,bld:2.6,proj:'ball',splash:.06,desc:'Long range siege. Crushes buildings.',icon:'catapult'}
 };
 const BLD={
- capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,train:['scout','soldier'],icon:'home',income:1.5,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
+ capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,train:['soldier'],icon:'home',income:3,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
  outpost:{name:'Outpost',cost:60,time:8,hp:260,vis:.4,terr:.5,rad:.045,icon:'outpost',desc:'Extends territory & sight. Built on sand.'},
- mine:{name:'Mine',cost:50,time:7,hp:220,vis:.2,terr:0,rad:.055,icon:'mine',income:2,desc:'+2 gold/s. Built on grey mountains.'},
+ mine:{name:'Mine',cost:50,time:7,hp:220,vis:.2,terr:0,rad:.055,icon:'mine',income:1,desc:'+1 gold/s. Built on grey mountains.'},
  barracks:{name:'Barracks',cost:90,time:10,hp:420,vis:.22,terr:0,rad:.065,train:['soldier','catapult'],icon:'barracks',desc:'Trains soldiers and catapults. Built on grass.'},
  tower:{name:'Watchtower',cost:80,time:9,hp:380,vis:.34,terr:.22,rad:.05,icon:'tower',dmg:14,range:.18,cd:1.1,proj:'arrow',desc:'Shoots enemies in range. Built on snowy peaks.'}
 };
@@ -722,7 +723,7 @@ function rebuildTerr(){
  const owner=new Int8Array(hexN).fill(-1),best=new Float32Array(hexN).fill(9);
  for(const b of ents)if(b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr)for(let i=0;i<hexN;i++){const a=ang(hexDir[i],b.dir)/b.spec.terr;if(a<1&&a<best[i]){best[i]=a;owner[i]=b.team}}
  for(const team of[0,1]){const P=[],I=[];
-  for(let i=0;i<hexN;i++){if(owner[i]!==team)continue;if(team===1&&!cellSeen[i])continue;
+  for(let i=0;i<hexN;i++){if(owner[i]!==team)continue;if(team===1&&!everSeen[i])continue;
    const c=hexDir[i],cs=hexCorner[i],rr=R+Math.max(.004,hexH[i])+.012;
    for(const j of hexNb[i]){if(owner[j]===team)continue;const sh=cs.filter(q=>hexCorner[j].includes(q));if(sh.length!==2)continue;
     const mk=(q,k)=>new V3().copy(c).lerp(q,k).normalize(),vs=[mk(sh[0],.95),mk(sh[1],.95),mk(sh[1],.72),mk(sh[0],.72)],base=P.length/3;
@@ -751,28 +752,40 @@ function aiTick(){
   else if(g()>=40&&(b.type==='barracks'||bar===0||g()>140))trainUnit(b,'soldier')}
  const army=mine.filter(e=>e.kind==='unit'&&e.type!=='scout');
  const home=army.filter(u=>!u.order&&ang(u.dir,cap.dir)<.6);
- const targets=ents.filter(e=>e.team===0&&e.hp>0);
- // defence
- const threat=targets.find(e=>e.kind==='unit'&&ang(e.dir,cap.dir)<.5);
+ aiLook();
+ const known=ents.filter(e=>e.team===0&&e.hp>0&&e.kind==='bld'&&AI.known.has(e.id)).sort((a,b)=>ang(a.dir,cap.dir)-ang(b.dir,cap.dir));
+ // defence: react to intruders near the capital
+ const threat=ents.find(e=>e.team===0&&e.hp>0&&e.kind==='unit'&&ang(e.dir,cap.dir)<.5);
  if(threat){army.filter(u=>!u.order||u.order.type==='move').forEach(u=>{u.order={type:'amove'};setPath(u,threat.dir)});return}
- if(home.length>=AI.wave&&targets.length){
-  let tg=targets.filter(e=>e.kind==='bld').sort((a,b)=>ang(a.dir,cap.dir)-ang(b.dir,cap.dir))[0]||targets[0];
-  home.forEach((u,i)=>{u.order={type:'amove'};setPath(u,formationDir(tg.dir,i))});AI.wave+=2;
+ const go=(list,d)=>list.forEach((u,i)=>{u.order={type:'amove'};setPath(u,formationDir(d,i))});
+ // the bot only attacks buildings it has found; until then it explores
+ if(home.length>=AI.wave){
+  if(known.length){go(home,known[0].dir);AI.wave+=2}
+  else{const p=aiExplorePoint(cap);if(p)go(home,p)}
  }
- // stragglers keep pressure
- const tg2=targets.filter(e=>e.kind==='bld')[0];
- if(tg2)army.filter(u=>!u.order&&ang(u.dir,cap.dir)>.9).forEach(u=>{u.order={type:'amove'};setPath(u,tg2.dir)});
+ const idleFar=army.filter(u=>!u.order&&ang(u.dir,cap.dir)>.6);
+ if(idleFar.length){if(known.length)go(idleFar,known[0].dir);else{const p=aiExplorePoint(cap);if(p)go(idleFar,p)}}
 }
-const AI={wave:4};
+function aiLook(){for(const a of ents){if(a.team!==1||a.hp<=0)continue;for(const b of ents){if(b.team!==0||b.hp<=0||b.kind!=='bld'||AI.known.has(b.id))continue;if(ang(a.dir,b.dir)<a.spec.vis)AI.known.add(b.id)}}}
+function aiExplorePoint(cap){let best=null,bs=-1;const cc=navComp[cellAt(cap.dir)];
+ for(let k=0;k<50;k++){const d=offsetDir(cap.dir,rnd()*TAU,.5+rnd()*2.2),c=cellAt(d);if(!navCost[c]||navComp[c]!==cc)continue;
+  let m=ang(d,cap.dir);for(const q of AI.vp)m=Math.min(m,ang(d,q));if(m>bs){bs=m;best=hexDir[c]}}
+ if(best){AI.vp.push(best.clone());if(AI.vp.length>14)AI.vp.shift()}return best}
+const AI={wave:4,known:new Set(),vp:[]};
 
 /* ---------- vision / fog ---------- */
 let visT=0;
+let _want=null;
 function updateVision(dt){
  visT-=dt;if(visT>0)return;visT=.12;let changed=false;const src=[];
- for(const e of ents)if(e.team===0&&e.hp>0){src.push(e);if(!e.lastRev||ang(e.dir,e.lastRev)>.014){if(!e.lastRev)e.lastRev=new V3();e.lastRev.copy(e.dir);reveal(e.dir,e.spec.vis);changed=true}}
+ if(!_want||_want.length!==hexN)_want=new Uint8Array(hexN);const want=_want;want.fill(0);
+ // clouds stay open only while a building is intact or a unit is standing close
+ for(const e of ents)if(e.team===0&&e.hp>0){src.push(e);const cv=Math.cos(e.spec.vis);
+  for(let i=0;i<hexN;i++){const d=e.dir.dot(hexDir[i]);if(d>=cv){if(!want[i]){want[i]=1;if(!cellSeen[i]){setOpen(i,Math.acos(clamp(d,-1,1)),e.spec.vis);changed=true}}}}}
+ for(let i=0;i<hexN;i++)if(!want[i]&&cellSeen[i]){cellSeen[i]=0;changed=true}
  for(const e of ents){if(e.team===0)continue;let v=false;for(const s of src){if(ang(e.dir,s.dir)<s.spec.vis){v=true;break}}e.vis=v;if(v)e.seen=true;
-  e.mesh.visible=e.kind==='bld'?(e.seen&&maskAt(e.dir)>.5):v}
- if(changed){terrDirty=true;const p=exploredPct();$('exp').textContent=Math.round(p*100)+'%';$('expArc').setAttribute('stroke-dashoffset',(50.3*(1-p)).toFixed(1));S.exp=p}
+  e.mesh.visible=e.kind==='bld'?!!e.seen:v}
+ if(changed){if(cloudTexObj)cloudTexObj.needsUpdate=true;terrDirty=true;const p=exploredPct();$('exp').textContent=Math.round(p*100)+'%';$('expArc').setAttribute('stroke-dashoffset',(50.3*(1-p)).toFixed(1));S.exp=p}
 }
 
 /* ---------- camera & input ---------- */
@@ -800,7 +813,7 @@ screenEl.addEventListener('wheel',e=>{e.preventDefault();camTarget=clamp(camTarg
 let toastTimer=0;
 function toast(msg,kind='',ms=1800){const t=$('toast');t.textContent=msg;t.className=(kind?kind+' ':'')+'on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),ms)}
 $('toast').addEventListener('click',()=>{if($('toast').classList.contains('alert')&&S.alertDir){focusOn(S.alertDir,.8);$('toast').classList.remove('on')}});
-const HINTS=['Swipe to spin the world, it snaps to hexes. Pinch to zoom.','Tap Scout on the left to train one.','Aim into the clouds and tap Scout to guide it. Scouts explore on their own after.','Soldiers too: aim at a hex and tap Soldier. Hex with enemies? Tap Attack.','One building per hex: sand = Outpost, grass = Barracks, mountain = Mine, snow = Watchtower.','Find and destroy the red Capital.'];
+const HINTS=['Swipe to spin the world, it snaps to hexes. Pinch to zoom.','Tap Soldier on the left to train one.','Aim at a hex and tap Soldier to send it. Units only clear clouds while they stand there.','Buildings clear clouds for good: sand = Outpost, grass = Barracks, mountain = Mine, snow = Watchtower.','Find and destroy the red Capital.',''];
 function setTut(n){if(S.tut>=n)return;S.tut=n;S.tutT=0;const h=$('hint');h.classList.remove('on');setTimeout(()=>{h.textContent=HINTS[n]||'';h.classList.toggle('on',!!HINTS[n]&&n<6)},350)}
 let actSig='',actList=[];
 function renderActions(list){
@@ -816,7 +829,7 @@ function sendIdle(type,f){
  const list=idleOf(type);if(!list.length){toast('No idle '+UNIT[type].name+'s','bad');SFX.bad();return}
  const dir=f.dir;list.sort((a,b)=>ang(a.dir,dir)-ang(b.dir,dir));const u=list[0];
  {const hostile=f.enemies.length>0;u.order={type:type==='scout'?'move':'amove'};u.exPath=false;setPath(u,dir);fxRing(dir,hostile?0xff4d6a:type==='scout'?0x7dff9f:0xff9a5a,.12,.9)}
- SFX.order();setTut(type==='scout'?3:4);
+ SFX.order();setTut(3);
 }
 function doBuild(f){
  const t=f.type==='ground'&&buildingFor(f.dir);if(!t){toast('Nothing to build here','bad');SFX.bad();return}
@@ -828,7 +841,7 @@ function ctxActions(f){
  const A=[];
  const enemy=f.enemies.length>0;
  const hasBar=ents.some(e=>e.team===0&&e.type==='barracks'&&e.prog>=1);
- ['scout','soldier','catapult'].forEach(k=>{const n=idleOf(k).length;if(k==='catapult'&&!n&&!hasBar)return;
+ ['soldier','catapult'].forEach(k=>{const n=idleOf(k).length;if(k==='catapult'&&!n&&!hasBar)return;
   A.push({id:'s_'+k,icon:UNIT[k].icon,label:enemy&&k!=='scout'?'Attack':UNIT[k].name,sub:enemy&&k!=='scout'?UNIT[k].name+' ×'+n:n+' idle',cls:enemy&&k!=='scout'?'danger':'primary',
    check:()=>idleOf(k).length?{ok:true}:{ok:false,reason:'No idle '+UNIT[k].name+'s'},on:()=>sendIdle(k,f)})});
  if(f.type==='ground'){const bt=buildingFor(f.dir);if(bt){const sp=BLD[bt];A.push({id:'bd_'+bt,icon:sp.icon,label:'Build '+sp.name,cost:sp.cost,cls:'go',
@@ -852,7 +865,7 @@ function updateHUD(){
 function producers(k){return ents.filter(e=>e.team===0&&e.kind==='bld'&&e.hp>0&&e.prog>=1&&e.spec.train&&e.spec.train.includes(k))}
 let trainSig='';
 function renderTrain(){
- const box=$('train'),kinds=['scout','soldier'];if(producers('catapult').length)kinds.push('catapult');
+ const box=$('train'),kinds=['soldier'];if(producers('catapult').length)kinds.push('catapult');
  const sig=kinds.join();if(sig!==trainSig){trainSig=sig;box.innerHTML='';kinds.forEach(k=>{const b=document.createElement('button');b.className='tb';b.dataset.k=k;
   b.innerHTML=`${svg(UNIT[k].icon)}<span>${UNIT[k].name}</span><span class="c">${UNIT[k].cost}</span><span class="q"></span><span class="p"><i></i></span>`;
   b.addEventListener('click',ev=>{ev.stopPropagation();const ps=producers(k).filter(x=>x.queue.length<5).sort((a,c)=>a.queue.length-c.queue.length);
@@ -879,7 +892,7 @@ function projectAll(){
 function drawOverlay(){
  ovx.setTransform(DPR,0,0,DPR,0,0);ovx.clearRect(0,0,W,H);
  for(const e of ents){if(!e.front||!e.mesh.visible)continue;const sel=S.sel.has(e),foc=S.focus&&S.focus.ent===e;
-  if(e.kind!=='bld')continue;const dmgd=e.hp<e.maxhp,busy=e.prog<1||e.queue.length;if(!dmgd&&!busy)continue;
+  if(e.kind!=='bld'||(e.team&&!e.vis))continue;const dmgd=e.hp<e.maxhp,busy=e.prog<1||e.queue.length;if(!dmgd&&!busy)continue;
   const w=e.kind==='bld'?46:30,x=e.sx-w/2,y=e.sy-(e.kind==='bld'?6:2);
   if(dmgd){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y-1,w+2,6);const f=e.hp/e.maxhp;ovx.fillStyle=e.team?'#ff4d6a':'#3cc3ff';ovx.fillRect(x,y,w*f,4)}
   if(e.kind==='bld'){const pr=e.prog<1?e.prog:e.queue.length?1-e.queue[0].left/e.queue[0].time:-1;if(pr>=0){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y+6,w+2,5);ovx.fillStyle='#ffd25a';ovx.fillRect(x,y+7,w*pr,3)}}}
@@ -968,9 +981,9 @@ function init(){
  S.gold=[120,100];
  const pc=addEnt(0,'bld','capital',st.p),ec=addEnt(1,'bld','capital',st.e);
  const mk2=(team,type,c,a,d)=>{const u=addEnt(team,'unit',type,offsetDir(c.dir,a,d),true);u.spawn=0;return u};
- mk2(0,'scout',pc,.5,.16);mk2(0,'soldier',pc,2.2,.15);mk2(0,'soldier',pc,3.6,.14);
+ mk2(0,'soldier',pc,2.2,.15);mk2(0,'soldier',pc,3.6,.14);
  mk2(1,'soldier',ec,.3,.15);mk2(1,'soldier',ec,2.4,.15);mk2(1,'soldier',ec,4.4,.14);
- reveal(pc.dir,BLD.capital.vis);
+ visT=0;updateVision(0);
  viewQ.setFromUnitVectors(new V3(.2,.3,-1).normalize().multiplyScalar(1),new V3(0,0,1)).premultiply(qAxis(AY,.3));
  focusOn(pc.dir,.01);
  for(const e of ents)if(e.team===1)e.mesh.visible=false;
