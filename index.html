@@ -97,6 +97,7 @@ svg.i{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .act span{text-align:center;line-height:1.1}
 #train{position:absolute;right:12px;bottom:calc(var(--w) * .075 + 82px);display:flex;flex-direction:column;gap:8px}
 @media (max-width:520px){#train{bottom:calc(max(env(safe-area-inset-bottom),20px) + 82px)}}
+.tb.on{border-color:#7fe8ff;box-shadow:0 0 14px rgba(127,232,255,.75)}
 .tb{position:relative;width:58px;padding:7px 2px 6px;border-radius:15px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(40,56,92,.8),rgba(18,26,48,.8));color:#fff;
   display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px;font-weight:700;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer}
 .tb:active{transform:scale(.94)}.tb.off{opacity:.45}.tb svg.i{width:20px;height:20px}
@@ -182,7 +183,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.8';
+const VERSION='2026-12-21.9';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -268,7 +269,7 @@ function iceAt(x,y,z){const l=Math.abs(y);if(l<.8)return false;return l>.88+snoi
 /* ---------- hex world: a geodesic hex grid (dual of an icosphere), one chamfered prism per cell ---------- */
 const HEXD=6,HGR=16;
 let HEXSP=.16,hexN=0,hexDir=[],hexNb=[],hexCorner=[],hexType=null,hexH=null,hexLand=null,hexGrid=null;
-let everSeen=null,cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
+let permSeen=null,everSeen=null,cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
 const HSEA=[-.012,-.006,.08,.14,.24,.33];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
 function buildHexGrid(){
  const g0=new THREE.IcosahedronGeometry(1,HEXD),pa=g0.attributes.position,cnt=pa.count,map=new Map(),Ua=[],idx=new Uint32Array(cnt);
@@ -285,7 +286,7 @@ function buildHexGrid(){
  hexGrid=new Map();const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR)));
  for(let i=0;i<hexN;i++){const d=hexDir[i],key=(cf(d.x)*HGR+cf(d.y))*HGR+cf(d.z);let a=hexGrid.get(key);if(!a)hexGrid.set(key,a=[]);a.push(i)}
  {let a=0;for(let i=0;i<hexN;i+=7)a+=Math.acos(clamp(hexDir[i].dot(hexDir[hexNb[i][0]]),-1,1));HEXSP=a/Math.ceil(hexN/7)}
- cellSeen=new Uint8Array(hexN);everSeen=new Uint8Array(hexN);revealAt=new Float32Array(hexN);cloudK=new Float32Array(hexN);seenCount=0;
+ cellSeen=new Uint8Array(hexN);everSeen=new Uint8Array(hexN);permSeen=new Uint8Array(hexN);revealAt=new Float32Array(hexN);cloudK=new Float32Array(hexN);seenCount=0;
 }
 function cellAtXYZ(x,y,z){const cf=v=>Math.min(HGR-1,Math.max(0,Math.floor((v+1)*.5*HGR))),cx=cf(x),cy=cf(y),cz=cf(z);let b=0,bd=-2;
  for(let dx=-1;dx<=1;dx++){const gx=cx+dx;if(gx<0||gx>=HGR)continue;for(let dy=-1;dy<=1;dy++){const gy=cy+dy;if(gy<0||gy>=HGR)continue;for(let dz=-1;dz<=1;dz++){const gz=cz+dz;if(gz<0||gz>=HGR)continue;
@@ -565,8 +566,8 @@ const UNIT={
  catapult:{name:'Catapult',cost:110,time:13,hp:90,dmg:30,range:.17,cd:3,speed:.062,vis:.27,rad:.032,aggro:.27,bld:2.6,proj:'ball',splash:.06,desc:'Long range siege. Crushes buildings.',icon:'catapult'}
 };
 const BLD={
- capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,train:['soldier'],icon:'home',income:4,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
- outpost:{name:'Outpost',cost:60,time:8,hp:260,vis:.4,terr:.5,rad:.045,icon:'outpost',desc:'Extends territory & sight. Built on sand.'},
+ capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,icon:'home',income:4,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
+ outpost:{name:'Outpost',cost:50,time:8,hp:300,vis:.4,terr:.5,rad:.045,icon:'outpost',dmg:15,range:.16,cd:.8,proj:'arrow',desc:'Extends territory, shoots arrows. Built on sand.'},
  mine:{name:'Mine',cost:50,time:7,hp:220,vis:.2,terr:0,rad:.055,icon:'mine',income:1,desc:'+1 gold/s. Built on grey mountains.'},
  barracks:{name:'Barracks',cost:90,time:10,hp:420,vis:.22,terr:0,rad:.065,train:['soldier'],icon:'barracks',desc:'Trains soldiers. Built on grass.'},
  workshop:{name:'Workshop',cost:90,time:10,hp:380,vis:.22,terr:0,rad:.065,train:['catapult'],icon:'catapult',desc:'Builds catapults. Built on grass.'},
@@ -578,7 +579,30 @@ const TB={[T.PLAINS]:'barracks',[T.BEACH]:'outpost',[T.MOUNTAIN]:'mine',[T.SNOW]
 const TBL={[T.PLAINS]:['barracks','workshop'],[T.BEACH]:['outpost'],[T.MOUNTAIN]:['mine'],[T.SNOW]:['tower']};
 const buildingFor=d=>TB[sampleT(d.x,d.y,d.z).t]||null;
 const buildingsFor=d=>TBL[sampleT(d.x,d.y,d.z).t]||[];
-const entRoot=new THREE.Group(),fxRoot=new THREE.Group(),terrRoot=new THREE.Group();
+const entRoot=new THREE.Group(),fxRoot=new THREE.Group(),terrRoot=new THREE.Group(),revRoot=new THREE.Group();
+let revMesh=[];const REVEAL={name:'Reveal',cost:30,icon:'scout'};
+const revMats={fill:new THREE.MeshBasicMaterial({color:0x7fe8ff,transparent:true,opacity:.25,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}),
+ edge:new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false})};
+function setRevPreview(cell){
+ for(const m of revMesh){revRoot.remove(m);m.geometry.dispose()}revMesh=[];if(cell==null||cell<0)return;
+ const set=hexWithin(cell,3),FP=[],FI=[],EP=[],EI=[];
+ for(const i of set.keys()){const c=hexDir[i],cs=hexCorner[i],rr=R+Math.max(.004,hexH[i])+.03,base=FP.length/3;
+  FP.push(c.x*rr,c.y*rr,c.z*rr);for(const q of cs){const v=new V3().copy(c).lerp(q,.94).normalize();FP.push(v.x*rr,v.y*rr,v.z*rr)}
+  for(let k=0;k<cs.length;k++)FI.push(base,base+1+k,base+1+(k+1)%cs.length);
+  for(const j of hexNb[i]){if(set.has(j))continue;const sh=cs.filter(q=>hexCorner[j].includes(q));if(sh.length!==2)continue;
+   const mk=(q,k)=>new V3().copy(c).lerp(q,k).normalize(),vs=[mk(sh[0],1),mk(sh[1],1),mk(sh[1],.8),mk(sh[0],.8)],b2=EP.length/3;
+   for(const v of vs)EP.push(v.x*rr,v.y*rr,v.z*rr);EI.push(b2,b2+1,b2+2,b2,b2+2,b2+3)}}
+ const add=(P,I,mat,ro)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));g.setIndex(I);const m=new THREE.Mesh(g,mat);m.renderOrder=ro;m.frustumCulled=false;revRoot.add(m);revMesh.push(m)};
+ add(FP,FI,revMats.fill,8);add(EP,EI,revMats.edge,9)}
+function cancelRev(){S.rev=null;setRevPreview(null)}
+function revealClick(){
+ if(!S.started||S.over)return;
+ if(S.gold[0]<REVEAL.cost){toast('Not enough gold','bad');SFX.bad();return}
+ if(!S.rev){if(!S.focus)return;S.rev={cell:S.focus.cell,t0:performance.now()};setRevPreview(S.rev.cell);SFX.click();return}
+ S.gold[0]-=REVEAL.cost;for(const i of hexWithin(S.rev.cell,3).keys())permSeen[i]=1;
+ fxRing(hexDir[S.rev.cell],0x7fe8ff,.4,1);SFX.ok();cancelRev();visT=0;
+}
+const KS=k=>k==='reveal'?REVEAL:UNIT[k];
 const S={speed:1,started:false,over:false,t:0,gold:[0,0],sel:new Set(),build:null,focus:null,tut:0,tutT:0,rot:0,lost:0,killed:0,alertT:-99,alertDir:null,aiNext:3};
 const ents=[],byId=new Map();let nextId=1;
 const rv=mulberry32(5);
@@ -630,7 +654,7 @@ function cmdAttack(t){const us=[...S.sel].filter(alive);if(!us.length)return;us.
 
 /* ---------- combat ---------- */
 const projs=[];
-const projGeo={arrow:new THREE.CylinderGeometry(.004,.004,.1,4).rotateX(Math.PI/2),ball:new THREE.SphereGeometry(.026,10,8)};
+const projGeo={arrow:new THREE.CylinderGeometry(.011,.011,.14,5).rotateX(Math.PI/2),ball:new THREE.SphereGeometry(.05,12,10)};
 const projMat={arrow:new THREE.MeshBasicMaterial({color:0xfff0b0}),ball:new THREE.MeshStandardMaterial({color:0x2a2a2a,roughness:.7})};
 function launch(src,t,dmg){
  const sp=src.spec,m=new THREE.Mesh(projGeo[sp.proj],projMat[sp.proj]);fxRoot.add(m);
@@ -641,7 +665,9 @@ const _a=new V3(),_b=new V3();
 function updateProj(dt){
  for(let i=projs.length-1;i>=0;i--){const p=projs[i];p.t+=dt/p.dur;const t=Math.min(p.t,1);
   const f=tt=>{_a.copy(p.from).lerp(p.to,tt).normalize();return _a.clone().multiplyScalar(lerp(p.r0,p.r1,tt)+Math.sin(tt*Math.PI)*p.arc)};
-  const a=f(t),b=f(Math.min(1,t+.03));p.m.position.copy(a);if(p.type==='arrow'){_b.copy(b).sub(a);if(_b.lengthSq()>1e-10)p.m.quaternion.setFromUnitVectors(new V3(0,0,1),_b.normalize())}
+  const a=f(t),b=f(Math.min(1,t+.03));p.m.position.copy(a);
+  p.tr=(p.tr||0)-dt;if(p.tr<=0){p.tr=.025;const nn=a.clone(),rl=nn.length();nn.normalize();if(p.type==='ball')fxBurst(nn,rl,0xffc78a,1,.03,.5,.06);else fxBurst(nn,rl,p.team?0xff8aa0:0x9fd0ff,1,.02,.35,.035)}
+  if(p.type==='arrow'){_b.copy(b).sub(a);if(_b.lengthSq()>1e-10)p.m.quaternion.setFromUnitVectors(new V3(0,0,1),_b.normalize())}
   if(p.t>=1){const tg=byId.get(p.tid);const hitDir=tg&&tg.hp>0?tg.dir:p.to;
    if(tg&&tg.hp>0)damage(tg,p.dmg*(tg.kind==='bld'?p.bld:1),{team:p.team,dir:p.from});
    if(p.splash){for(const o of ents)if(o.team!==p.team&&o.hp>0&&o!==tg&&o.kind==='unit'&&ang(o.dir,hitDir)<p.splash)damage(o,p.dmg*.6,{team:p.team,dir:p.from});fxBurst(hitDir,groundR(hitDir),0xffb060,16,.5,.5,.06);fxBurst(hitDir,groundR(hitDir),0x555555,8,.2,.9,.08);SFX.boom()}
@@ -792,8 +818,9 @@ function updateVision(dt){
  // clouds stay open only while a building is intact or a unit is standing close
  for(const e of ents)if(e.team===0&&e.hp>0){src.push(e);const cv=Math.cos(e.spec.vis);
   for(let i=0;i<hexN;i++){const d=e.dir.dot(hexDir[i]);if(d>=cv){if(!want[i]){want[i]=1;if(!cellSeen[i]){setOpen(i,Math.acos(clamp(d,-1,1)),e.spec.vis);changed=true}}}}}
+ for(let i=0;i<hexN;i++)if(permSeen[i]&&!want[i]){want[i]=1;if(!cellSeen[i]){setOpen(i,0,1);changed=true}}
  for(let i=0;i<hexN;i++)if(!want[i]&&cellSeen[i]){cellSeen[i]=0;changed=true}
- for(const e of ents){if(e.team===0)continue;let v=false;for(const s of src){if(ang(e.dir,s.dir)<s.spec.vis){v=true;break}}e.vis=v;if(v)e.seen=true;
+ for(const e of ents){if(e.team===0)continue;let v=false;for(const s of src){if(ang(e.dir,s.dir)<s.spec.vis){v=true;break}}if(!v&&permSeen[cellAt(e.dir)])v=true;e.vis=v;if(v)e.seen=true;
   e.mesh.visible=e.kind==='bld'?!!e.seen:v}
  if(changed){if(cloudTexObj)cloudTexObj.needsUpdate=true;terrDirty=true;const p=exploredPct();$('exp').textContent=Math.round(p*100)+'%';$('expArc').setAttribute('stroke-dashoffset',(50.3*(1-p)).toFixed(1));S.exp=p}
 }
@@ -824,7 +851,7 @@ let toastTimer=0;
 function toast(msg,kind='',ms=1800){const t=$('toast');t.textContent=msg;t.className=(kind?kind+' ':'')+'on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),ms)}
 $('toast').addEventListener('click',()=>{if($('toast').classList.contains('alert')&&S.alertDir){focusOn(S.alertDir,.8);$('toast').classList.remove('on')}});
 const HINTS=['Swipe to spin the world, it snaps to hexes. Pinch to zoom.','Aim at a grass hex and build a Barracks, then train soldiers.','Aim at a hex and tap Soldier to send it. Units only clear clouds while they stand there.','Buildings clear clouds for good: sand = Outpost, grass = Barracks / Workshop, mountain = Mine, snow = Watchtower.','Find and destroy the red Capital.',''];
-function setTut(n){if(S.tut>=n)return;S.tut=n;S.tutT=0;const h=$('hint');h.classList.remove('on');setTimeout(()=>{h.textContent=HINTS[n]||'';h.classList.toggle('on',!!HINTS[n]&&n<6)},350)}
+function setTut(n){if(S.tut<n)S.tut=n}
 let actSig='',actList=[];
 function renderActions(list){
  const sig=list.map(a=>a.id+(a.sel?'*':'')+(a.cost?'$':'')+(a.sub||'')).join('|');actList=list;const box=$('actions');
@@ -877,13 +904,13 @@ function updateHUD(){
 function producers(k){return ents.filter(e=>e.team===0&&e.kind==='bld'&&e.hp>0&&e.prog>=1&&e.spec.train&&e.spec.train.includes(k))}
 let trainSig='';
 function renderTrain(){
- const box=$('train'),kinds=['soldier'];if(producers('catapult').length)kinds.push('catapult');
+ const box=$('train'),kinds=['reveal','soldier'];if(producers('catapult').length)kinds.push('catapult');
  const sig=kinds.join();if(sig!==trainSig){trainSig=sig;box.innerHTML='';kinds.forEach(k=>{const b=document.createElement('button');b.className='tb';b.dataset.k=k;
-  b.innerHTML=`${svg(UNIT[k].icon)}<span>${UNIT[k].name}</span><span class="c">${UNIT[k].cost}</span><span class="q"></span><span class="p"><i></i></span>`;
-  b.addEventListener('click',ev=>{ev.stopPropagation();const ps=producers(k).filter(x=>x.queue.length<5).sort((a,c)=>a.queue.length-c.queue.length);
-   if(S.gold[0]<UNIT[k].cost){toast('Not enough gold','bad');SFX.bad();return}if(!ps.length){toast(producers(k).length?'Queues full':(k==='soldier'?'Build a Barracks first':'Build a Workshop first'),'bad');SFX.bad();return}
+  b.innerHTML=`${svg(KS(k).icon)}<span>${KS(k).name}</span><span class="c">${KS(k).cost}</span><span class="q"></span><span class="p"><i></i></span>`;
+  b.addEventListener('click',ev=>{ev.stopPropagation();if(k==='reveal'){revealClick();return}const ps=producers(k).filter(x=>x.queue.length<5).sort((a,c)=>a.queue.length-c.queue.length);
+   if(S.gold[0]<KS(k).cost){toast('Not enough gold','bad');SFX.bad();return}if(!ps.length){toast(producers(k).length?'Queues full':(k==='soldier'?'Build a Barracks first':'Build a Workshop first'),'bad');SFX.bad();return}
    if(trainUnit(ps[0],k)){SFX.ok();setTut(2)}});box.appendChild(b)})}
- for(const b of box.children){const k=b.dataset.k;b.classList.toggle('off',S.gold[0]<UNIT[k].cost);let n=0,pr=-1;
+ for(const b of box.children){const k=b.dataset.k;b.classList.toggle('off',S.gold[0]<KS(k).cost);if(k==='reveal'){b.children[1].textContent=S.rev?'Confirm':'Reveal';b.classList.toggle('on',!!S.rev)}let n=0,pr=-1;
   for(const e of ents)if(e.team===0&&e.kind==='bld')for(const q of e.queue)if(q.type===k){n++;if(pr<0)pr=1-q.left/q.time}
   const qb=b.querySelector('.q');qb.style.display=n?'flex':'none';qb.textContent=n;const pb=b.querySelector('.p');pb.style.display=n?'block':'none';pb.firstChild.style.width=(Math.max(0,pr)*100)+'%'}
 }
@@ -965,6 +992,7 @@ function frame(now){
  {const fdir=new V3(0,0,1).applyQuaternion(qInv),fc=cellAt(fdir),en=[];let ownB=null;
   for(const e of ents){e.cell=cellAt(e.dir);if(e.cell!==fc||e.hp<=0)continue;if(e.team===1){if(e.mesh.visible)en.push(e)}else if(e.kind==='bld')ownB=e}
   const ent=en[0]||ownB;S.focus={type:ent?'ent':'ground',ent,dir:hexDir[fc],cell:fc,enemies:en,ownB};
+  if(S.rev){if(performance.now()-S.rev.t0>15000)cancelRev();else{if(S.rev.cell!==fc){S.rev.cell=fc;setRevPreview(fc)}revMats.fill.opacity=.2+.12*Math.sin(performance.now()*.006)}}
   const col=en.length?0xff4d6a:ownB?0x58d6ff:(S.focus.type==='ground'&&maskAt(fdir)&&buildingFor(fdir)&&validPlace(0,buildingFor(fdir),hexDir[fc],true).ok&&S.gold[0]>=BLD[buildingFor(fdir)].cost)?0x7dff9f:0xffffff;
   if(S.started)setHexSel(fc,col)}
  terrT-=raw;if(terrDirty&&terrT<=0){rebuildTerr();terrDirty=false;terrT=.4}
@@ -983,13 +1011,13 @@ $('againBtn').addEventListener('click',()=>location.reload());
 function startGame(){
  $('title').classList.add('hide');setTimeout(()=>$('title').style.display='none',700);
  S.started=true;const pc=ents.find(e=>e.team===0&&e.type==='capital');
- camDist=20;camTarget=10.8;focusOn(pc.dir,2.4);toast('Find the red Capital. Destroy it.','',2800);setTimeout(()=>{S.tutT=0;$('hint').textContent=HINTS[0];$('hint').classList.add('on')},2600);SFX.ok();
+ camDist=20;camTarget=10.8;focusOn(pc.dir,2.4);SFX.ok();
 }
 function init(){
  const seed=(Math.random()*9000|0)+10;const st=genWorld(seed);
  if(!st){$('tsub').textContent='World generation failed. Reload.';return}
  {const m=new V3().add(st.p).add(st.e);if(m.length()<.12)m.crossVectors(st.p,new V3(0,1,0));SUN.copy(m.normalize());sunL.position.copy(SUN).multiplyScalar(60)}
- buildPlanet();planet.add(pts);
+ buildPlanet();planet.add(pts);planet.add(revRoot);
  S.gold=[120,100];
  const pc=addEnt(0,'bld','capital',st.p),ec=addEnt(1,'bld','capital',st.e);
  const mk2=(team,type,c,a,d)=>{const u=addEnt(team,'unit',type,offsetDir(c.dir,a,d),true);u.spawn=0;return u};
