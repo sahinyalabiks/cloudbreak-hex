@@ -182,7 +182,7 @@ const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const C=hex=>new THREE.Color(hex).convertSRGBToLinear();
 const $=id=>document.getElementById(id);
 /* ---------- version + forced update ---------- */
-const VERSION='2026-12-21.7';
+const VERSION='2026-12-21.8';
 (function(){
  const vt=document.getElementById('verTxt');if(vt)vt.textContent='v'+VERSION;
  const hardReload=async v=>{try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch(e){}
@@ -537,6 +537,7 @@ function bodyFor(e){
    case'outpost':g.add(box(.17,.1,.17,tm.main));g.add(box(.08,.05,.08,tm.light,0,.1,0));break;
    case'mine':g.add(box(.24,.07,.19,tm.dark));g.add(box(.1,.07,.1,tm.main,.03,.07,0));break;
    case'barracks':g.add(box(.26,.1,.17,tm.main));g.add(box(.14,.045,.1,tm.light,0,.1,0));break;
+   case'workshop':g.add(box(.24,.07,.2,tm.dark));g.add(box(.13,.08,.13,tm.main,-.03,.07,0));g.add(box(.06,.05,.06,tm.light,.06,.07,0));break;
    case'tower':g.add(box(.1,.28,.1,tm.main));g.add(box(.15,.04,.15,tm.light,0,.28,0));break;
    case'scout':g.add(sp2(.04,tm.main,0,.045,0));break;
    case'soldier':g.add(box(.07,.07,.07,tm.main));break;
@@ -564,16 +565,19 @@ const UNIT={
  catapult:{name:'Catapult',cost:110,time:13,hp:90,dmg:30,range:.17,cd:3,speed:.062,vis:.27,rad:.032,aggro:.27,bld:2.6,proj:'ball',splash:.06,desc:'Long range siege. Crushes buildings.',icon:'catapult'}
 };
 const BLD={
- capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,train:['soldier'],icon:'home',income:3,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
+ capital:{name:'Capital',hp:1300,vis:.46,terr:.62,rad:.085,train:['soldier'],icon:'home',income:4,dmg:12,range:.15,cd:1.5,proj:'arrow',time:1,desc:'Your seat of power.'},
  outpost:{name:'Outpost',cost:60,time:8,hp:260,vis:.4,terr:.5,rad:.045,icon:'outpost',desc:'Extends territory & sight. Built on sand.'},
  mine:{name:'Mine',cost:50,time:7,hp:220,vis:.2,terr:0,rad:.055,icon:'mine',income:1,desc:'+1 gold/s. Built on grey mountains.'},
- barracks:{name:'Barracks',cost:90,time:10,hp:420,vis:.22,terr:0,rad:.065,train:['soldier','catapult'],icon:'barracks',desc:'Trains soldiers and catapults. Built on grass.'},
+ barracks:{name:'Barracks',cost:90,time:10,hp:420,vis:.22,terr:0,rad:.065,train:['soldier'],icon:'barracks',desc:'Trains soldiers. Built on grass.'},
+ workshop:{name:'Workshop',cost:90,time:10,hp:380,vis:.22,terr:0,rad:.065,train:['catapult'],icon:'catapult',desc:'Builds catapults. Built on grass.'},
  tower:{name:'Watchtower',cost:80,time:9,hp:380,vis:.34,terr:.22,rad:.05,icon:'tower',dmg:14,range:.18,cd:1.1,proj:'arrow',desc:'Shoots enemies in range. Built on snowy peaks.'}
 };
 for(const k in UNIT){const u=UNIT[k];u.vis*=1.8;u.aggro*=1.8;u.range*=1.8;u.speed*=1.8;if(u.splash)u.splash*=1.8}
 for(const k in BLD){const b=BLD[k];b.vis*=1.8;b.terr*=1.8;if(b.range)b.range*=1.8}
 const TB={[T.PLAINS]:'barracks',[T.BEACH]:'outpost',[T.MOUNTAIN]:'mine',[T.SNOW]:'tower'};
+const TBL={[T.PLAINS]:['barracks','workshop'],[T.BEACH]:['outpost'],[T.MOUNTAIN]:['mine'],[T.SNOW]:['tower']};
 const buildingFor=d=>TB[sampleT(d.x,d.y,d.z).t]||null;
+const buildingsFor=d=>TBL[sampleT(d.x,d.y,d.z).t]||[];
 const entRoot=new THREE.Group(),fxRoot=new THREE.Group(),terrRoot=new THREE.Group();
 const S={speed:1,started:false,over:false,t:0,gold:[0,0],sel:new Set(),build:null,focus:null,tut:0,tutT:0,rot:0,lost:0,killed:0,alertT:-99,alertDir:null,aiNext:3};
 const ents=[],byId=new Map();let nextId=1;
@@ -594,9 +598,9 @@ const alive=e=>e&&e.hp>0;
 const own=e=>e.team===0;
 function terrAllowed(team,dir){for(const b of ents)if(b.team===team&&b.kind==='bld'&&b.prog>=1&&b.hp>0&&b.spec.terr&&ang(dir,b.dir)<b.spec.terr)return true;return false}
 function validPlace(team,type,dir,fog){
- const sp=BLD[type];const s=sampleT(dir.x,dir.y,dir.z);const need=TB[s.t];
+ const sp=BLD[type];const s=sampleT(dir.x,dir.y,dir.z);const need=TB[s.t],opts=TBL[s.t]||[];
  if(!need)return{ok:false,reason:s.t===T.ICE?'Too cold to build':s.t<=T.SHALLOW?'Can\'t build on water':'Nothing to build here'};
- if(need!==type)return{ok:false,reason:'Wrong terrain'};
+ if(!opts.includes(type))return{ok:false,reason:'Wrong terrain'};
  if(fog&&maskAt(dir)<.7)return{ok:false,reason:'Unexplored'};
  if(!terrAllowed(team,dir))return{ok:false,reason:'Outside your territory'};
  {const hc=cellAt(dir);for(const b of ents)if(b.kind==='bld'&&b.hp>0&&cellAt(b.dir)===hc)return{ok:false,reason:'This hex is taken'}}
@@ -657,21 +661,26 @@ function kill(t){
  if(t.kind==='bld')terrDirty=true;if(t.type==='capital')endGame(t.team===1);
 }
 function acquire(u,range){
- let best=null,bd=1e9;for(const e of ents){if(e.team===u.team||e.hp<=0)continue;if(u.team===0&&!e.vis)continue;const d=ang(u.dir,e.dir)-e.rad;if(d<range&&d<bd){bd=d;best=e}}return best;
+ let best=null,bd=1e9;for(const e of ents){if(e.team===u.team||e.hp<=0)continue;if(u.team===0&&!e.vis)continue;if(u.ign&&u.ign.id===e.id&&S.t<u.ign.until)continue;const d=ang(u.dir,e.dir)-e.rad;if(d<range&&d<bd){bd=d;best=e}}return best;
 }
+function endFight(u){const r=u.order&&u.order.resume;u.chase=0;u.stuck=0;u.path=null;u.wi=0;
+ if(r&&r.dest){u.order=r;u.goal=r.dest;setPath(u,r.dest)}else u.order=null}
 function updateUnit(u,dt){
  const sp=u.spec;u.cd-=dt;u.tf-=dt;if(u.tf<=0){u.tf=.3;u.speedMul=1/nodeCost(u.dir)}
  if(u.spawn>0)u.spawn=Math.max(0,u.spawn-dt*3);
  const o=u.order;u.moving=false;
  if(o&&o.type==='attack'){
   const t=byId.get(o.target);
-  if(!alive(t)||(o.auto&&ang(u.dir,t.dir)>sp.aggro*2.4)){u.order=o.resume||null;if(u.order){u.path=null;u.wi=0}return}
+  if(!alive(t)||(o.auto&&ang(u.dir,t.dir)>sp.aggro*2.4)){endFight(u);return}
   const d=ang(u.dir,t.dir)-t.rad;
-  if(d<=sp.range){_v.copy(t.dir).addScaledVector(u.dir,-t.dir.dot(u.dir));if(_v.lengthSq()>1e-9)u.heading.lerp(_v.normalize(),.3).normalize();u.fight=.3;if(u.cd<=0){u.cd=sp.cd;u.lunge=.3;
+  if(d<=sp.range){_v.copy(t.dir).addScaledVector(u.dir,-t.dir.dot(u.dir));if(_v.lengthSq()>1e-9)u.heading.lerp(_v.normalize(),.3).normalize();u.chase=0;u.stuck=0;u.fight=.3;if(u.cd<=0){u.cd=sp.cd;u.lunge=.3;
     if(sp.proj)launch(u,t,sp.dmg);else{damage(t,sp.dmg*(t.kind==='bld'?(sp.bld||1):1),u);fxBurst(t.dir,t.r+.06,0xffffff,3,.12,.25,.025);SFX.hit()}}}
-  else{u.repath-=dt;u.goal=t.dir;if(u.repath<=0||!u.path){u.repath=.9;setPath(u,t.dir)}follow(u,dt)}
+  else{u.chase=(u.chase||0)+dt;u.repath-=dt;if(u.repath<=0||!u.path){u.repath=.9;setPath(u,t.dir)}
+   if(follow(u,dt))u.stuck=(u.stuck||0)+dt;else u.stuck=0;
+   // can't get there (water, walls of terrain) or chasing too long: give the target up and carry on
+   if(u.stuck>1.2||u.chase>7){u.ign={id:t.id,until:S.t+15};endFight(u);return}}
  }else if(o&&(o.type==='move'||o.type==='amove')){
-  if(o.type==='amove'&&u.type!=='scout'){u.acq-=dt;if(u.acq<=0){u.acq=.35;const t=acquire(u,sp.aggro);if(t){u.order={type:'attack',target:t.id,auto:true,resume:o};return}}}
+  if(o.type==='amove'&&u.type!=='scout'){u.acq-=dt;if(u.acq<=0){u.acq=.35;const t=acquire(u,sp.aggro);if(t){if(!o.dest&&u.goal)o.dest=u.goal.clone();u.chase=0;u.stuck=0;u.order={type:'attack',target:t.id,auto:true,resume:o};return}}}
   if(follow(u,dt))u.order=null;
  }else if(u.type==='scout'){if(u.team===0)explore(u,dt)}else{u.acq-=dt;if(u.acq<=0){u.acq=.35;const t=acquire(u,sp.aggro);if(t)u.order={type:'attack',target:t.id,auto:true}}}
 }
@@ -736,20 +745,21 @@ function rebuildTerr(){
 /* ---------- AI ---------- */
 function aiPlace(type){const cap=ents.find(e=>e.team===1&&e.type==='capital');if(!cap)return false;
  const near=[.1,.6];
- for(let k=0;k<90;k++){const d=offsetDir(cap.dir,rnd()*TAU,near[0]+rnd()*(near[1]-near[0]));if(buildingFor(d)===type&&validPlace(1,type,d,false).ok){placeBuilding(1,type,d);return true}}return false}
+ for(let k=0;k<90;k++){const d=offsetDir(cap.dir,rnd()*TAU,near[0]+rnd()*(near[1]-near[0]));if(buildingsFor(d).includes(type)&&validPlace(1,type,d,false).ok){placeBuilding(1,type,d);return true}}return false}
 function aiTick(){
  const cap=ents.find(e=>e.team===1&&e.type==='capital');if(!cap)return;
  const mine=ents.filter(e=>e.team===1&&e.hp>0);const cnt=t=>mine.filter(e=>e.type===t).length;
  const g=()=>S.gold[1];const t=S.t;
- const mines=cnt('mine'),bar=cnt('barracks'),tow=cnt('tower');
- if(mines<Math.min(5,1+Math.floor(t/55))&&g()>=50)aiPlace('mine');
- else if(bar<1&&mines>=1&&g()>=90)aiPlace('barracks');
- else if(bar<2&&t>170&&g()>=90)aiPlace('barracks');
+ const mines=cnt('mine'),bar=cnt('barracks'),wk=cnt('workshop'),tow=cnt('tower');
+ if(bar<1&&g()>=90)aiPlace('barracks');
+ else if(mines<Math.min(5,1+Math.floor(t/55))&&g()>=50)aiPlace('mine');
+ else if(bar<2&&t>150&&g()>=90)aiPlace('barracks');
+ else if(wk<1&&t>240&&g()>=90)aiPlace('workshop');
  else if(tow<Math.min(3,Math.floor(t/110))&&g()>=80)aiPlace('tower');
  const soldiers=mine.filter(e=>e.type==='soldier').length,cats=mine.filter(e=>e.type==='catapult').length;
  for(const b of mine.filter(e=>e.kind==='bld'&&e.prog>=1&&e.spec.train&&e.queue.length<2)){
-  if(b.type==='barracks'&&soldiers>=4&&cats<soldiers/3.5&&g()>=110)trainUnit(b,'catapult');
-  else if(g()>=40&&(b.type==='barracks'||bar===0||g()>140))trainUnit(b,'soldier')}
+  if(b.type==='workshop'&&g()>=110)trainUnit(b,'catapult');
+  else if(b.type==='barracks'&&g()>=40)trainUnit(b,'soldier')}
  const army=mine.filter(e=>e.kind==='unit'&&e.type!=='scout');
  const home=army.filter(u=>!u.order&&ang(u.dir,cap.dir)<.6);
  aiLook();
@@ -813,7 +823,7 @@ screenEl.addEventListener('wheel',e=>{e.preventDefault();camTarget=clamp(camTarg
 let toastTimer=0;
 function toast(msg,kind='',ms=1800){const t=$('toast');t.textContent=msg;t.className=(kind?kind+' ':'')+'on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),ms)}
 $('toast').addEventListener('click',()=>{if($('toast').classList.contains('alert')&&S.alertDir){focusOn(S.alertDir,.8);$('toast').classList.remove('on')}});
-const HINTS=['Swipe to spin the world, it snaps to hexes. Pinch to zoom.','Tap Soldier on the left to train one.','Aim at a hex and tap Soldier to send it. Units only clear clouds while they stand there.','Buildings clear clouds for good: sand = Outpost, grass = Barracks, mountain = Mine, snow = Watchtower.','Find and destroy the red Capital.',''];
+const HINTS=['Swipe to spin the world, it snaps to hexes. Pinch to zoom.','Aim at a grass hex and build a Barracks, then train soldiers.','Aim at a hex and tap Soldier to send it. Units only clear clouds while they stand there.','Buildings clear clouds for good: sand = Outpost, grass = Barracks / Workshop, mountain = Mine, snow = Watchtower.','Find and destroy the red Capital.',''];
 function setTut(n){if(S.tut>=n)return;S.tut=n;S.tutT=0;const h=$('hint');h.classList.remove('on');setTimeout(()=>{h.textContent=HINTS[n]||'';h.classList.toggle('on',!!HINTS[n]&&n<6)},350)}
 let actSig='',actList=[];
 function renderActions(list){
@@ -827,25 +837,27 @@ function selUnits(){return[...S.sel].filter(alive)}
 const idleOf=t=>ents.filter(e=>e.team===0&&e.type===t&&e.hp>0&&!e.order);
 function sendIdle(type,f){
  const list=idleOf(type);if(!list.length){toast('No idle '+UNIT[type].name+'s','bad');SFX.bad();return}
- const dir=f.dir;list.sort((a,b)=>ang(a.dir,dir)-ang(b.dir,dir));const u=list[0];
+ const dir=f.dir;list.sort((a,b)=>ang(a.dir,dir)-ang(b.dir,dir));
+ const plen=x=>{const pa=findPath(x.dir,dir);let L=0,p=x.dir;for(const q of pa){L+=ang(p,q);p=q}return L};
+ let u=list[0],bl=1e9;for(const c of list.slice(0,4)){const L=plen(c);if(L<bl){bl=L;u=c}}
  {const hostile=f.enemies.length>0;u.order={type:type==='scout'?'move':'amove'};u.exPath=false;setPath(u,dir);fxRing(dir,hostile?0xff4d6a:type==='scout'?0x7dff9f:0xff9a5a,.12,.9)}
  SFX.order();setTut(3);
 }
-function doBuild(f){
- const t=f.type==='ground'&&buildingFor(f.dir);if(!t){toast('Nothing to build here','bad');SFX.bad();return}
+function doBuild(f,type){
+ const t=f.type==='ground'&&(type||buildingFor(f.dir));if(!t){toast('Nothing to build here','bad');SFX.bad();return}
  const sp=BLD[t];if(S.gold[0]<sp.cost){toast('Not enough gold','bad');SFX.bad();return}
  const v=validPlace(0,t,f.dir,true);if(!v.ok){toast(v.reason,'bad');SFX.bad();return}
- placeBuilding(0,t,f.dir);SFX.ok();setTut(5);
+ placeBuilding(0,t,f.dir);SFX.ok();setTut(2);
 }
 function ctxActions(f){
  const A=[];
  const enemy=f.enemies.length>0;
- const hasBar=ents.some(e=>e.team===0&&e.type==='barracks'&&e.prog>=1);
+ const hasBar=ents.some(e=>e.team===0&&e.type==='workshop'&&e.prog>=1);
  ['soldier','catapult'].forEach(k=>{const n=idleOf(k).length;if(k==='catapult'&&!n&&!hasBar)return;
   A.push({id:'s_'+k,icon:UNIT[k].icon,label:enemy&&k!=='scout'?'Attack':UNIT[k].name,sub:enemy&&k!=='scout'?UNIT[k].name+' ×'+n:n+' idle',cls:enemy&&k!=='scout'?'danger':'primary',
    check:()=>idleOf(k).length?{ok:true}:{ok:false,reason:'No idle '+UNIT[k].name+'s'},on:()=>sendIdle(k,f)})});
- if(f.type==='ground'){const bt=buildingFor(f.dir);if(bt){const sp=BLD[bt];A.push({id:'bd_'+bt,icon:sp.icon,label:'Build '+sp.name,cost:sp.cost,cls:'go',
-   check:()=>{const v=validPlace(0,bt,f.dir,true);return !v.ok?v:S.gold[0]<sp.cost?{ok:false,reason:'Not enough gold'}:{ok:true}},on:()=>doBuild(f)})}}
+ if(f.type==='ground')for(const bt of buildingsFor(f.dir)){const sp=BLD[bt];A.push({id:'bd_'+bt,icon:sp.icon,label:'Build '+sp.name,cost:sp.cost,cls:'go',
+   check:()=>{const v=validPlace(0,bt,f.dir,true);return !v.ok?v:S.gold[0]<sp.cost?{ok:false,reason:'Not enough gold'}:{ok:true}},on:()=>doBuild(f,bt)})}
  return A;
 }
 function describe(e){return e.kind==='bld'?(e.prog<1?`Under construction ${Math.round(e.prog*100)}%`:(e.spec.train?(e.queue.length?`Training ${UNIT[e.queue[0].type].name} · ${Math.round((1-e.queue[0].left/e.queue[0].time)*100)}%  (${e.queue.length} queued)`:'Idle · choose a unit to train'):e.spec.desc||'')):e.spec.desc}
@@ -869,7 +881,7 @@ function renderTrain(){
  const sig=kinds.join();if(sig!==trainSig){trainSig=sig;box.innerHTML='';kinds.forEach(k=>{const b=document.createElement('button');b.className='tb';b.dataset.k=k;
   b.innerHTML=`${svg(UNIT[k].icon)}<span>${UNIT[k].name}</span><span class="c">${UNIT[k].cost}</span><span class="q"></span><span class="p"><i></i></span>`;
   b.addEventListener('click',ev=>{ev.stopPropagation();const ps=producers(k).filter(x=>x.queue.length<5).sort((a,c)=>a.queue.length-c.queue.length);
-   if(S.gold[0]<UNIT[k].cost){toast('Not enough gold','bad');SFX.bad();return}if(!ps.length){toast('Queues full','bad');SFX.bad();return}
+   if(S.gold[0]<UNIT[k].cost){toast('Not enough gold','bad');SFX.bad();return}if(!ps.length){toast(producers(k).length?'Queues full':(k==='soldier'?'Build a Barracks first':'Build a Workshop first'),'bad');SFX.bad();return}
    if(trainUnit(ps[0],k)){SFX.ok();setTut(2)}});box.appendChild(b)})}
  for(const b of box.children){const k=b.dataset.k;b.classList.toggle('off',S.gold[0]<UNIT[k].cost);let n=0,pr=-1;
   for(const e of ents)if(e.team===0&&e.kind==='bld')for(const q of e.queue)if(q.type===k){n++;if(pr<0)pr=1-q.left/q.time}
@@ -893,7 +905,7 @@ function drawOverlay(){
  ovx.setTransform(DPR,0,0,DPR,0,0);ovx.clearRect(0,0,W,H);
  for(const e of ents){if(!e.front||!e.mesh.visible)continue;const sel=S.sel.has(e),foc=S.focus&&S.focus.ent===e;
   if(e.kind!=='bld'||(e.team&&!e.vis))continue;const dmgd=e.hp<e.maxhp,busy=e.prog<1||e.queue.length;if(!dmgd&&!busy)continue;
-  const w=e.kind==='bld'?46:30,x=e.sx-w/2,y=e.sy-(e.kind==='bld'?6:2);
+  const w=e.kind==='bld'?23:30,x=e.sx-w/2,y=e.sy-(e.kind==='bld'?6:2);
   if(dmgd){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y-1,w+2,6);const f=e.hp/e.maxhp;ovx.fillStyle=e.team?'#ff4d6a':'#3cc3ff';ovx.fillRect(x,y,w*f,4)}
   if(e.kind==='bld'){const pr=e.prog<1?e.prog:e.queue.length?1-e.queue[0].left/e.queue[0].time:-1;if(pr>=0){ovx.fillStyle='rgba(4,8,16,.65)';ovx.fillRect(x-1,y+6,w+2,5);ovx.fillStyle='#ffd25a';ovx.fillRect(x,y+7,w*pr,3)}}}
  // alert arrow / off-screen indicators for selection
@@ -981,15 +993,15 @@ function init(){
  S.gold=[120,100];
  const pc=addEnt(0,'bld','capital',st.p),ec=addEnt(1,'bld','capital',st.e);
  const mk2=(team,type,c,a,d)=>{const u=addEnt(team,'unit',type,offsetDir(c.dir,a,d),true);u.spawn=0;return u};
- mk2(0,'soldier',pc,2.2,.15);mk2(0,'soldier',pc,3.6,.14);
- mk2(1,'soldier',ec,.3,.15);mk2(1,'soldier',ec,2.4,.15);mk2(1,'soldier',ec,4.4,.14);
+
+
  visT=0;updateVision(0);
  viewQ.setFromUnitVectors(new V3(.2,.3,-1).normalize().multiplyScalar(1),new V3(0,0,1)).premultiply(qAxis(AY,.3));
  focusOn(pc.dir,.01);
  for(const e of ents)if(e.team===1)e.mesh.visible=false;
  $('how').style.display='grid';$('tsub').textContent='';
  const b=$('startBtn');b.disabled=false;b.textContent='Begin';b.addEventListener('click',startGame);
- window.__G={S,ents,planet,camera,focusOn,reveal,findPath,get camT(){return camTarget},set camT(v){camTarget=v},THREE,sampleT,aiPlace,cellAt,hexType,cellSeen,gen:st,land:landFrac,kill};
+ window.__G={addEnt,placeBuilding,trainUnit,setPath,offsetDir,validPlace,buildingsFor,S,ents,planet,camera,focusOn,reveal,findPath,get camT(){return camTarget},set camT(v){camTarget=v},THREE,sampleT,aiPlace,cellAt,hexType,cellSeen,gen:st,land:landFrac,kill};
 }
 resize();requestAnimationFrame(frame);
 setTimeout(init,60);
