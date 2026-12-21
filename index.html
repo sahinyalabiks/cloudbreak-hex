@@ -251,10 +251,10 @@ function elevation(x,y,z){
 }
 function iceAt(x,y,z){const l=Math.abs(y);if(l<.8)return false;return l>.88+snoise(x*5,y*5,z*5)*.035}
 /* ---------- hex world: a geodesic hex grid (dual of an icosphere), one chamfered prism per cell ---------- */
-const HEXD=12,HGR=24;
+const HEXD=6,HGR=16;
 let hexN=0,hexDir=[],hexNb=[],hexCorner=[],hexType=null,hexH=null,hexLand=null,hexGrid=null;
 let cellSeen=null,revealAt=null,cloudK=null,seenCount=0;
-const HSEA=[-.012,-.006,.028,.05,.085,.115];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
+const HSEA=[-.012,-.006,.04,.07,.12,.165];   // water deep, shallow, sand, grass, mountain, snow (offset from sea level)
 function buildHexGrid(){
  const g0=new THREE.IcosahedronGeometry(1,HEXD),pa=g0.attributes.position,cnt=pa.count,map=new Map(),Ua=[],idx=new Uint32Array(cnt);
  for(let i=0;i<cnt;i++){const x=pa.getX(i),y=pa.getY(i),z=pa.getZ(i),k=Math.round(x*6000)+','+Math.round(y*6000)+','+Math.round(z*6000);let u=map.get(k);if(u===undefined){u=Ua.length/3;map.set(k,u);Ua.push(x,y,z)}idx[i]=u}
@@ -289,7 +289,7 @@ function genHexTypes(){
   if(lvl[i]===0){let near=E[i]>-.04;if(!near)for(const j of hexNb[i])if(lvl[j]>0){near=true;break}t=near?T.SHALLOW:T.DEEP;h=HSEA[near?1:0]}
   else{t=[0,T.BEACH,T.PLAINS,T.MOUNTAIN,T.SNOW][lvl[i]];h=HSEA[lvl[i]+1];
    if(lvl[i]===2||lvl[i]===3){const m=fbm(d.x*2.3+50,d.y*2.3,d.z*2.3+9,3);if(m>.2){t=T.FOREST;h+=.012}}}
-  if(Math.abs(d.y)>.955+snoise(d.x*5,d.y*5,d.z*5)*.03){t=T.ICE;h=.032;hexLand[i]=1}
+  if(Math.abs(d.y)>.955+snoise(d.x*5,d.y*5,d.z*5)*.03){t=T.ICE;h=.045;hexLand[i]=1}
   hexType[i]=t;hexH[i]=h}
 }
 function sampleT(x,y,z){const c=cellAtXYZ(x,y,z);return{e:hexLand[c]?1:-1,t:hexType[c],r:hexH[c],c}}
@@ -326,8 +326,8 @@ function mkBuilder(ext){return{P:[],N:[],C:[],I:[],n:0,ext,D:[],R:[],CE:[],UV:[]
 function buildHexTerrain(){
  const B=mkBuilder(false);
  for(let i=0;i<hexN;i++){const t=hexType[i],cc=HCOL[t],d=hexDir[i],j=1+snoise(d.x*9,d.y*9,d.z*9)*.045;
-  const water=t<=T.SHALLOW;
-  addPrism(B,i,{rb:R+SEABED,rt:R+hexH[i],bev:water?.006:.014,os:.996,ch:.17,k:water?.92:.87,top:lin(cc[0]).map(v=>v*j),wall:lin(cc[1])})}
+  const water=t<=T.SHALLOW;if(water)continue;
+  addPrism(B,i,{rb:R+SEABED,rt:R+hexH[i],bev:.02,os:.996,ch:.17,k:.87,top:lin(cc[0]).map(v=>v*j),wall:lin(cc[1])})}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(B.P),3));g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(B.N),3));g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(B.C),3));
  g.setIndex(new THREE.BufferAttribute(new Uint32Array(B.I),1));return g;
 }
@@ -380,7 +380,7 @@ function genWorld(seed0){
   buildAdj();
   const cand=[];
   for(let i=0;i<NN;i++){if(hexType[i]!==T.PLAINS)continue;const d=hexDir[i];if(Math.abs(d.y)>.55)continue;
-   const w=hexWithin(i,4);let okN=true,tt=new Set();for(const [j,dist] of w){tt.add(hexType[j]);if(dist<=2&&(!navCost[j]||hexType[j]===T.ICE||hexType[j]===T.SNOW)){okN=false;break}}
+   const w=hexWithin(i,3);let okN=true,tt=new Set();for(const [j,dist] of w){tt.add(hexType[j]);if(dist<=1&&(!navCost[j]||hexType[j]===T.ICE||hexType[j]===T.SNOW)){okN=false;break}}
    if(okN&&tt.has(T.MOUNTAIN)&&tt.has(T.BEACH))cand.push(i)}
   if(cand.length<8)continue;
   for(let tries=0;tries<80;tries++){const a=cand[(r()*cand.length)|0],b=cand[(r()*cand.length)|0];if(navComp[a]!==navComp[b])continue;const an=ang(navDir[a],navDir[b]);if(an<2.45||an>3.05)continue;
@@ -418,9 +418,9 @@ let terrainMesh,cloudMesh,cloudTexObj,cloudTexData,atmo,hexSel=null,hexSelKey=''
 const TEXW=64;
 function buildClouds(){
  const B=mkBuilder(true),TH=Math.ceil(hexN/TEXW);
- for(let i=0;i<hexN;i++){const d=hexDir[i],hh=(snoise(d.x*13,d.y*13,d.z*13)+1)*.5;const top=R+.205+(hh>.72?.035:hh>.4?.014:0);
+ for(let i=0;i<hexN;i++){const d=hexDir[i],hh=(snoise(d.x*13,d.y*13,d.z*13)+1)*.5;const gh=Math.max(0,hexH[i]),top=R+gh+.085+(hh>.72?.04:hh>.4?.016:0);
   const sh=.97+snoise(d.x*5,d.y*5,d.z*5)*.03;
-  addPrism(B,i,{rb:R+.13,rt:top,bev:.02,os:.997,ch:.17,k:.85,top:[sh,sh,sh],wall:[sh*.93,sh*.95,sh],u:((i%TEXW)+.5)/TEXW,v:(Math.floor(i/TEXW)+.5)/TH})}
+  addPrism(B,i,{rb:R-.01,rt:top,bev:.025,os:1.04,ch:.13,k:.86,top:[sh,sh,sh],wall:[sh*.93,sh*.95,sh],u:((i%TEXW)+.5)/TEXW,v:(Math.floor(i/TEXW)+.5)/TH})}
  const g=new THREE.BufferGeometry();
  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(B.P),3));
  g.setAttribute('aN',new THREE.BufferAttribute(new Float32Array(B.N),3));g.setAttribute('aCol',new THREE.BufferAttribute(new Float32Array(B.C),3));
@@ -433,7 +433,7 @@ function buildClouds(){
   vertexShader:`attribute vec3 aDir,aCen,aN,aCol;attribute float aR;attribute vec2 aUV;uniform sampler2D uState;varying vec3 vN;varying vec3 vC;
   void main(){float k=texture2D(uState,aUV).r;
    if(k>.97){gl_Position=vec4(2.,2.,2.,1.);vN=vec3(0.);vC=vec3(0.);return;}
-   vec3 d=normalize(aCen+(aDir-aCen)*(1.-k*.9));float r=aR-k*.07;vN=mat3(modelMatrix)*aN;vC=aCol;
+   vec3 d=normalize(aCen+(aDir-aCen)*(1.-k*.9));float r=aR-k*.1;vN=mat3(modelMatrix)*aN;vC=aCol;
    gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(d*r,1.);}`,
   fragmentShader:`precision highp float;uniform vec3 uSun;varying vec3 vN;varying vec3 vC;
   void main(){vec3 n=normalize(vN);float l=clamp(dot(n,uSun)*.5+.55,0.,1.);l=l*l*(3.-2.*l);
@@ -447,7 +447,7 @@ function updateClouds(dt){
 }
 function buildPlanet(){
  terrainMesh=new THREE.Mesh(buildHexTerrain(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.7,metalness:0}));terrainMesh.castShadow=false;terrainMesh.receiveShadow=true;planet.add(terrainMesh);
- const sb=new THREE.Mesh(new THREE.SphereGeometry(R+SEABED+.004,96,64),new THREE.MeshStandardMaterial({color:C(0x155f78),roughness:.9}));planet.add(sb);
+ const sb=new THREE.Mesh(new THREE.SphereGeometry(R,128,96),new THREE.MeshPhongMaterial({color:C(0x2aa9d0),shininess:40,specular:new THREE.Color(0x4f8798)}));planet.add(sb);
  planet.add(entRoot,fxRoot,terrRoot);
  buildClouds();
  // atmosphere (world space, outside planet group)
@@ -580,6 +580,8 @@ const BLD={
  barracks:{name:'Barracks',cost:90,time:10,hp:420,vis:.22,terr:0,rad:.065,train:['soldier','catapult'],icon:'barracks',desc:'Trains soldiers and catapults. Built on grass.'},
  tower:{name:'Watchtower',cost:80,time:9,hp:380,vis:.34,terr:.22,rad:.05,icon:'tower',dmg:14,range:.18,cd:1.1,proj:'arrow',desc:'Shoots enemies in range. Built on snowy peaks.'}
 };
+for(const k in UNIT){const u=UNIT[k];u.vis*=1.8;u.aggro*=1.8;u.range*=1.8;u.speed*=1.8;if(u.splash)u.splash*=1.8}
+for(const k in BLD){const b=BLD[k];b.vis*=1.8;b.terr*=1.8;if(b.range)b.range*=1.8}
 const TB={[T.PLAINS]:'barracks',[T.BEACH]:'outpost',[T.MOUNTAIN]:'mine',[T.SNOW]:'tower'};
 const buildingFor=d=>TB[sampleT(d.x,d.y,d.z).t]||null;
 const entRoot=new THREE.Group(),fxRoot=new THREE.Group(),terrRoot=new THREE.Group();
@@ -926,7 +928,7 @@ function frame(now){
  const tcol=now*.001;
  for(const e of ents){if(e.kind!=='bld'){const tr=groundR(e.dir);e.r+=(tr-e.r)*Math.min(1,raw*12)}const lift=e.type==='scout'?.05+Math.sin(tcol*3+e.id)*.008:0;
   orient(e.mesh,e.dir,e.heading,e.kind==='bld'?e.r-.012:e.r+lift*(1));
-  if(e.flash>0){e.flash-=dt;}const sc=(e.spawn>0?1-e.spawn:1)*(1+(e.flash>0?.14:0));e.mesh.scale.setScalar(Math.max(.01,sc*(e.kind==='bld'?.62:1)));
+  if(e.flash>0){e.flash-=dt;}const sc=(e.spawn>0?1-e.spawn:1)*(1+(e.flash>0?.14:0));e.mesh.scale.setScalar(Math.max(.01,sc*(e.kind==='bld'?1:1.5)));
   e.mesh.userData.ring.visible=S.sel.has(e);if(e.type==='scout'||e.type==='soldier'||e.type==='catapult'){}}
  // uniforms
  planet.updateMatrixWorld();qInv.copy(planet.quaternion).invert();
